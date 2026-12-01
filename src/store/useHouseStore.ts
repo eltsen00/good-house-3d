@@ -10,7 +10,6 @@ import {
   computeEcoWindowComparison,
   computeHourlyEnergySeries,
   computeOverallScore,
-  createDefaultCharacter,
   createDefaultComfortControls,
   createDefaultGreenControls,
   createDefaultSafety,
@@ -27,9 +26,9 @@ import {
 } from './houseSimulation';
 
 let emergencyDispatchTimer: ReturnType<typeof setTimeout> | null = null;
-let sceneAppliedWindowOpen = false;
-let sceneAppliedEnergySaving = false;
-let sceneAppliedCharacterAction = false;
+let prevWindowOpenBeforeScene: boolean | null = null;
+let prevEnergySavingBeforeScene: boolean | null = null;
+let prevCharacterActionBeforeScene: CharacterAction | null = null;
 
 function clearEmergencyTimer(): void {
   if (emergencyDispatchTimer !== null) {
@@ -38,10 +37,10 @@ function clearEmergencyTimer(): void {
   }
 }
 
-function clearSceneAppliedFlags(): void {
-  sceneAppliedWindowOpen = false;
-  sceneAppliedEnergySaving = false;
-  sceneAppliedCharacterAction = false;
+function clearSceneSnapshots(): void {
+  prevWindowOpenBeforeScene = null;
+  prevEnergySavingBeforeScene = null;
+  prevCharacterActionBeforeScene = null;
 }
 
 export const useHouseStore = defineStore('house', {
@@ -68,6 +67,21 @@ export const useHouseStore = defineStore('house', {
   actions: {
     recalculateDerivedState(): void {
       recomputeDerivedHouseState(this.$state);
+    },
+
+    exitEmergencySceneIfActive(): void {
+      if (this.smart.sceneMode !== 'emergency') {
+        return;
+      }
+      this.smart = createDefaultSmart();
+      if (prevWindowOpenBeforeScene !== null) {
+        this.comfort.windowOpen = prevWindowOpenBeforeScene;
+        prevWindowOpenBeforeScene = null;
+      }
+      if (prevEnergySavingBeforeScene !== null) {
+        this.green.energySavingMode = prevEnergySavingBeforeScene;
+        prevEnergySavingBeforeScene = null;
+      }
     },
 
     // --- Common HUD & viewport state ---
@@ -104,6 +118,7 @@ export const useHouseStore = defineStore('house', {
       if (!this.safety.fallDetected) {
         clearEmergencyTimer();
         this.safety.emergencyCallStatus = 'idle';
+        this.exitEmergencySceneIfActive();
       }
       this.recalculateDerivedState();
     },
@@ -112,7 +127,7 @@ export const useHouseStore = defineStore('house', {
       this.safety.fallDetected = true;
       this.character.currentAction = 'Fall';
       this.character.patrolEnabled = false;
-      sceneAppliedCharacterAction = false;
+      prevCharacterActionBeforeScene = null;
       if (this.safety.emergencyCallStatus === 'dispatched') {
         this.safety.emergencyCallStatus = 'idle';
       }
@@ -128,6 +143,7 @@ export const useHouseStore = defineStore('house', {
       if (!this.safety.fireAlarmActive) {
         clearEmergencyTimer();
         this.safety.emergencyCallStatus = 'idle';
+        this.exitEmergencySceneIfActive();
       }
       this.recalculateDerivedState();
     },
@@ -167,7 +183,7 @@ export const useHouseStore = defineStore('house', {
     },
 
     setWindowOpen(open: boolean): void {
-      sceneAppliedWindowOpen = false;
+      prevWindowOpenBeforeScene = null;
       this.comfort.windowOpen = open;
       this.recalculateDerivedState();
     },
@@ -205,7 +221,7 @@ export const useHouseStore = defineStore('house', {
     },
 
     setEnergySavingMode(enabled: boolean): void {
-      sceneAppliedEnergySaving = false;
+      prevEnergySavingBeforeScene = null;
       this.green.energySavingMode = enabled;
       this.recalculateDerivedState();
     },
@@ -220,16 +236,22 @@ export const useHouseStore = defineStore('house', {
       this.smart = { ...patch.smart };
 
       if (patch.windowOpen !== undefined) {
+        if (prevWindowOpenBeforeScene === null) {
+          prevWindowOpenBeforeScene = this.comfort.windowOpen;
+        }
         this.comfort.windowOpen = patch.windowOpen;
-        sceneAppliedWindowOpen = true;
       }
       if (patch.energySavingMode !== undefined) {
+        if (prevEnergySavingBeforeScene === null) {
+          prevEnergySavingBeforeScene = this.green.energySavingMode;
+        }
         this.green.energySavingMode = patch.energySavingMode;
-        sceneAppliedEnergySaving = true;
       }
       if (patch.characterAction !== undefined && !this.safety.fallDetected) {
+        if (prevCharacterActionBeforeScene === null) {
+          prevCharacterActionBeforeScene = this.character.currentAction;
+        }
         this.character.currentAction = patch.characterAction;
-        sceneAppliedCharacterAction = true;
       }
 
       this.recalculateDerivedState();
@@ -265,7 +287,7 @@ export const useHouseStore = defineStore('house', {
 
     // --- Character state ---
     setCharacterAction(action: CharacterAction): void {
-      sceneAppliedCharacterAction = false;
+      prevCharacterActionBeforeScene = null;
       this.character.currentAction = action;
       this.recalculateDerivedState();
     },
@@ -283,54 +305,44 @@ export const useHouseStore = defineStore('house', {
         this.character.currentAction = 'Idle';
         this.character.patrolEnabled = true;
       }
-      if (this.smart.sceneMode === 'emergency') {
-        this.smart = createDefaultSmart();
-        if (sceneAppliedWindowOpen) {
-          this.comfort.windowOpen = createDefaultComfortControls().windowOpen;
-          sceneAppliedWindowOpen = false;
-        }
-        if (sceneAppliedEnergySaving) {
-          this.green.energySavingMode = createDefaultGreenControls().energySavingMode;
-          sceneAppliedEnergySaving = false;
-        }
-      }
+      this.exitEmergencySceneIfActive();
       this.recalculateDerivedState();
     },
 
     resetComfort(): void {
-      sceneAppliedWindowOpen = false;
+      prevWindowOpenBeforeScene = null;
       Object.assign(this.comfort, createDefaultComfortControls());
       this.recalculateDerivedState();
     },
 
     resetGreen(): void {
-      sceneAppliedEnergySaving = false;
+      prevEnergySavingBeforeScene = null;
       Object.assign(this.green, createDefaultGreenControls());
       this.recalculateDerivedState();
     },
 
     resetSmart(): void {
       this.smart = createDefaultSmart();
-      if (sceneAppliedEnergySaving) {
-        this.green.energySavingMode = createDefaultGreenControls().energySavingMode;
-        sceneAppliedEnergySaving = false;
+      if (prevEnergySavingBeforeScene !== null) {
+        this.green.energySavingMode = prevEnergySavingBeforeScene;
+        prevEnergySavingBeforeScene = null;
       }
-      if (sceneAppliedWindowOpen) {
-        this.comfort.windowOpen = createDefaultComfortControls().windowOpen;
-        sceneAppliedWindowOpen = false;
+      if (prevWindowOpenBeforeScene !== null) {
+        this.comfort.windowOpen = prevWindowOpenBeforeScene;
+        prevWindowOpenBeforeScene = null;
       }
-      if (sceneAppliedCharacterAction) {
+      if (prevCharacterActionBeforeScene !== null) {
         if (!this.safety.fallDetected) {
-          this.character.currentAction = createDefaultCharacter().currentAction;
+          this.character.currentAction = prevCharacterActionBeforeScene;
         }
-        sceneAppliedCharacterAction = false;
+        prevCharacterActionBeforeScene = null;
       }
       this.recalculateDerivedState();
     },
 
     resetAll(): void {
       clearEmergencyTimer();
-      clearSceneAppliedFlags();
+      clearSceneSnapshots();
       const preservedFps = sanitizeFps(this.fps);
       this.$patch(createInitialHouseState());
       this.fps = preservedFps;

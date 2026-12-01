@@ -49,7 +49,7 @@ const dailyTotals = computed<{
       </button>
     </div>
 
-    <div class="hud-dock-body">
+    <div class="hud-dock-body dock-body-charts">
       <section class="hud-section">
         <div class="hud-section-head">
           <span>四维评估雷达</span>
@@ -93,7 +93,12 @@ const dailyTotals = computed<{
       <section class="hud-section">
         <div class="hud-section-head">
           <span>24h 能耗与光伏对比</span>
-          <span class="hud-badge is-ok">省 {{ store.green.dailySavedKwh }} kWh</span>
+          <span
+            class="hud-badge"
+            :class="store.green.dailySavedKwh > 0 ? 'is-ok' : 'is-warn'"
+          >
+            省 {{ store.green.dailySavedKwh }} kWh
+          </span>
         </div>
         <slot name="trend">
           <div class="slot-summary-list">
@@ -117,6 +122,16 @@ const dailyTotals = computed<{
 </template>
 
 <style scoped>
+.dock-body-charts {
+  padding: 8px 10px 9px;
+  gap: 7px;
+}
+
+.dock-body-charts .hud-section {
+  padding: 7px 9px;
+  gap: 5px;
+}
+
 .slot-summary-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);

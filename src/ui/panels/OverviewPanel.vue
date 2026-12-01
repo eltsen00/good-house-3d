@@ -10,6 +10,16 @@ import {
 
 const store = useHouseStore();
 
+function resolveProgressColor(score: number, baseColor: string): string {
+  if (score < 60) {
+    return '#ef4444';
+  }
+  if (score < 80) {
+    return '#f59e0b';
+  }
+  return baseColor;
+}
+
 const scoreItems = computed<
   ReadonlyArray<{
     tab: DemoTab;
@@ -18,10 +28,30 @@ const scoreItems = computed<
     color: string;
   }>
 >(() => [
-  { tab: 'safety', label: '安全防护', score: store.scores.safety, color: '#10b981' },
-  { tab: 'comfort', label: '健康舒适', score: store.scores.comfort, color: '#0ea5e9' },
-  { tab: 'green', label: '绿色低碳', score: store.scores.green, color: '#22c55e' },
-  { tab: 'smart', label: '智慧联动', score: store.scores.smart, color: '#818cf8' },
+  {
+    tab: 'safety',
+    label: '安全防护',
+    score: store.scores.safety,
+    color: resolveProgressColor(store.scores.safety, '#10b981'),
+  },
+  {
+    tab: 'comfort',
+    label: '健康舒适',
+    score: store.scores.comfort,
+    color: resolveProgressColor(store.scores.comfort, '#0ea5e9'),
+  },
+  {
+    tab: 'green',
+    label: '绿色低碳',
+    score: store.scores.green,
+    color: resolveProgressColor(store.scores.green, '#22c55e'),
+  },
+  {
+    tab: 'smart',
+    label: '智慧联动',
+    score: store.scores.smart,
+    color: resolveProgressColor(store.scores.smart, '#818cf8'),
+  },
 ]);
 </script>
 

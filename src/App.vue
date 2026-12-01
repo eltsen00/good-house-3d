@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useHouseStore } from '@/store/useHouseStore';
 import AlertLocationPopup from '@/ui/AlertLocationPopup.vue';
 import BottomCameraBar from '@/ui/BottomCameraBar.vue';
@@ -8,6 +8,16 @@ import RightDataDock from '@/ui/RightDataDock.vue';
 import SelectedObjectCard from '@/ui/SelectedObjectCard.vue';
 import TopStatusBar from '@/ui/TopStatusBar.vue';
 import '@/ui/styles/hud.css';
+
+const ScoreRadarChart = defineAsyncComponent(
+  () => import('@/charts/ScoreRadarChart.vue'),
+);
+const EnvEnergyGaugeChart = defineAsyncComponent(
+  () => import('@/charts/EnvEnergyGaugeChart.vue'),
+);
+const EnergyTrendChart = defineAsyncComponent(
+  () => import('@/charts/EnergyTrendChart.vue'),
+);
 
 const store = useHouseStore();
 const leftCollapsed = ref<boolean>(false);
@@ -100,7 +110,17 @@ function toggleRight(): void {
       <RightDataDock
         :collapsed="rightCollapsed"
         @toggle="toggleRight"
-      />
+      >
+        <template #radar>
+          <ScoreRadarChart />
+        </template>
+        <template #gauge>
+          <EnvEnergyGaugeChart />
+        </template>
+        <template #trend>
+          <EnergyTrendChart />
+        </template>
+      </RightDataDock>
 
       <SelectedObjectCard />
 

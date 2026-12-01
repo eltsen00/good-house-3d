@@ -1,8 +1,24 @@
 <script setup lang="ts">
 import { useHouseStore } from '@/store/useHouseStore';
+import type { PresetCameraId } from '@/types/houseState';
 import { PRESET_CAMERAS } from '@/ui/labels';
 
 const store = useHouseStore();
+
+function releaseFocus(event: MouseEvent): void {
+  const button = event.currentTarget as HTMLButtonElement | null;
+  button?.blur();
+}
+
+function selectCamera(cameraId: PresetCameraId, event: MouseEvent): void {
+  store.setActivePresetCamera(cameraId);
+  releaseFocus(event);
+}
+
+function handleResetAll(event: MouseEvent): void {
+  store.resetAll();
+  releaseFocus(event);
+}
 </script>
 
 <template>
@@ -16,7 +32,7 @@ const store = useHouseStore();
       type="button"
       class="hud-btn"
       :class="{ 'is-primary': store.activePresetCamera === cam.id }"
-      @click="store.setActivePresetCamera(cam.id)"
+      @click="selectCamera(cam.id, $event)"
     >
       {{ cam.label }}
     </button>
@@ -26,7 +42,7 @@ const store = useHouseStore();
     <button
       type="button"
       class="hud-btn is-warn"
-      @click="store.resetAll()"
+      @click="handleResetAll($event)"
     >
       一键重置
     </button>

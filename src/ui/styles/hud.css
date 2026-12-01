@@ -312,7 +312,7 @@ body,
   right: var(--hud-gap);
   top: 68px;
   width: var(--dock-right-width);
-  max-height: min(500px, calc(100vh - 138px));
+  max-height: min(600px, calc(100vh - 132px));
   display: flex;
   flex-direction: column;
   overflow: hidden;
