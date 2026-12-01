@@ -1,3 +1,9 @@
+/**
+ * 全组公共契约 v1.0.0（Phase 0 冻结，2026-12-01）。
+ * 字段、联合类型与生命周期签名以本文件为准；Three.js 类型仅在编译期导入。
+ * 变更须由成员 A 评审、全组同步，并同时更新 AI_CONTEXT.md 中的契约版本。
+ * 数值范围由成员 C 的 Store 在写入时校验；本文件不提供第二份运行时状态。
+ */
 import type * as THREE from 'three';
 
 export type DemoTab = 'overview' | 'safety' | 'comfort' | 'green' | 'smart';
@@ -19,7 +25,7 @@ export interface HouseState {
   };
 
   comfort: {
-    sunHour: number;              // 6 ~ 20 时，控制太阳方向光角度
+    sunHour: number;              // 0 ~ 24 时，支持全天采光；24 与 0 同为午夜
     windowOpen: boolean;          // 控制开窗动画与通风气流
     ecoWindowEnabled: boolean;    // 方案对比：false=普通窗，true=隔音节能窗
     indoorTemp: number;           // °C
