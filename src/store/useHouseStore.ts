@@ -7,8 +7,10 @@ import type {
   SmartSceneMode,
 } from '@/types/houseState';
 import {
+  computeEcoWindowComparison,
   computeHourlyEnergySeries,
   computeOverallScore,
+  createDefaultCharacter,
   createDefaultComfortControls,
   createDefaultGreenControls,
   createDefaultSafety,
@@ -20,16 +22,26 @@ import {
   sanitizeCurtainRatio,
   sanitizeFps,
   sanitizeSunHour,
+  type EcoWindowComparison,
   type HourlyEnergySeries,
 } from './houseSimulation';
 
 let emergencyDispatchTimer: ReturnType<typeof setTimeout> | null = null;
+let sceneAppliedWindowOpen = false;
+let sceneAppliedEnergySaving = false;
+let sceneAppliedCharacterAction = false;
 
 function clearEmergencyTimer(): void {
   if (emergencyDispatchTimer !== null) {
     clearTimeout(emergencyDispatchTimer);
     emergencyDispatchTimer = null;
   }
+}
+
+function clearSceneAppliedFlags(): void {
+  sceneAppliedWindowOpen = false;
+  sceneAppliedEnergySaving = false;
+  sceneAppliedCharacterAction = false;
 }
 
 export const useHouseStore = defineStore('house', {
@@ -42,6 +54,10 @@ export const useHouseStore = defineStore('house', {
 
     hourlyEnergySeries(state): HourlyEnergySeries {
       return computeHourlyEnergySeries(state);
+    },
+
+    ecoWindowComparison(state): EcoWindowComparison {
+      return computeEcoWindowComparison(state);
     },
 
     hasActiveAlert(state): boolean {
@@ -76,6 +92,9 @@ export const useHouseStore = defineStore('house', {
     triggerFire(location: 'kitchen' | 'living' = 'kitchen'): void {
       this.safety.fireAlarmActive = true;
       this.safety.fireLocation = location;
+      if (this.safety.emergencyCallStatus === 'dispatched') {
+        this.safety.emergencyCallStatus = 'idle';
+      }
       this.recalculateDerivedState();
     },
 
@@ -93,6 +112,10 @@ export const useHouseStore = defineStore('house', {
       this.safety.fallDetected = true;
       this.character.currentAction = 'Fall';
       this.character.patrolEnabled = false;
+      sceneAppliedCharacterAction = false;
+      if (this.safety.emergencyCallStatus === 'dispatched') {
+        this.safety.emergencyCallStatus = 'idle';
+      }
       this.recalculateDerivedState();
     },
 
@@ -110,6 +133,11 @@ export const useHouseStore = defineStore('house', {
     },
 
     triggerEmergencyCall(autoDispatchMs = 2500): void {
+      const hasAlert = this.safety.fireAlarmActive || this.safety.fallDetected;
+      if (!hasAlert || this.safety.emergencyCallStatus === 'dispatched') {
+        return;
+      }
+
       clearEmergencyTimer();
       if (autoDispatchMs <= 0) {
         this.safety.emergencyCallStatus = 'dispatched';
@@ -139,6 +167,7 @@ export const useHouseStore = defineStore('house', {
     },
 
     setWindowOpen(open: boolean): void {
+      sceneAppliedWindowOpen = false;
       this.comfort.windowOpen = open;
       this.recalculateDerivedState();
     },
@@ -176,6 +205,7 @@ export const useHouseStore = defineStore('house', {
     },
 
     setEnergySavingMode(enabled: boolean): void {
+      sceneAppliedEnergySaving = false;
       this.green.energySavingMode = enabled;
       this.recalculateDerivedState();
     },
@@ -191,12 +221,15 @@ export const useHouseStore = defineStore('house', {
 
       if (patch.windowOpen !== undefined) {
         this.comfort.windowOpen = patch.windowOpen;
+        sceneAppliedWindowOpen = true;
       }
       if (patch.energySavingMode !== undefined) {
         this.green.energySavingMode = patch.energySavingMode;
+        sceneAppliedEnergySaving = true;
       }
       if (patch.characterAction !== undefined && !this.safety.fallDetected) {
         this.character.currentAction = patch.characterAction;
+        sceneAppliedCharacterAction = true;
       }
 
       this.recalculateDerivedState();
@@ -232,6 +265,7 @@ export const useHouseStore = defineStore('house', {
 
     // --- Character state ---
     setCharacterAction(action: CharacterAction): void {
+      sceneAppliedCharacterAction = false;
       this.character.currentAction = action;
       this.recalculateDerivedState();
     },
@@ -251,27 +285,52 @@ export const useHouseStore = defineStore('house', {
       }
       if (this.smart.sceneMode === 'emergency') {
         this.smart = createDefaultSmart();
+        if (sceneAppliedWindowOpen) {
+          this.comfort.windowOpen = createDefaultComfortControls().windowOpen;
+          sceneAppliedWindowOpen = false;
+        }
+        if (sceneAppliedEnergySaving) {
+          this.green.energySavingMode = createDefaultGreenControls().energySavingMode;
+          sceneAppliedEnergySaving = false;
+        }
       }
       this.recalculateDerivedState();
     },
 
     resetComfort(): void {
+      sceneAppliedWindowOpen = false;
       Object.assign(this.comfort, createDefaultComfortControls());
       this.recalculateDerivedState();
     },
 
     resetGreen(): void {
+      sceneAppliedEnergySaving = false;
       Object.assign(this.green, createDefaultGreenControls());
       this.recalculateDerivedState();
     },
 
     resetSmart(): void {
       this.smart = createDefaultSmart();
+      if (sceneAppliedEnergySaving) {
+        this.green.energySavingMode = createDefaultGreenControls().energySavingMode;
+        sceneAppliedEnergySaving = false;
+      }
+      if (sceneAppliedWindowOpen) {
+        this.comfort.windowOpen = createDefaultComfortControls().windowOpen;
+        sceneAppliedWindowOpen = false;
+      }
+      if (sceneAppliedCharacterAction) {
+        if (!this.safety.fallDetected) {
+          this.character.currentAction = createDefaultCharacter().currentAction;
+        }
+        sceneAppliedCharacterAction = false;
+      }
       this.recalculateDerivedState();
     },
 
     resetAll(): void {
       clearEmergencyTimer();
+      clearSceneAppliedFlags();
       const preservedFps = sanitizeFps(this.fps);
       this.$patch(createInitialHouseState());
       this.fps = preservedFps;

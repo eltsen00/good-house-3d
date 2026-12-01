@@ -34,6 +34,15 @@ export type GreenMetrics = Pick<
   'solarPowerKw' | 'gridPowerUsageKw' | 'dailySavedKwh' | 'waterSavedLiters'
 >;
 
+export interface EcoWindowComparison {
+  ordinaryTemp: number;
+  ecoTemp: number;
+  ordinaryNoise: number;
+  ecoNoise: number;
+  noiseReductionDb: number;
+  tempDiffC: number;
+}
+
 const HOURS_LABELS: readonly string[] = Array.from({ length: 24 }, (_, hour) =>
   `${String(hour).padStart(2, '0')}:00`,
 );
@@ -162,7 +171,6 @@ export function getOutdoorTemp(hour: number): number {
 function getOutdoorNoiseDb(hour: number): number {
   const h = normalizeHour(hour);
   if (h >= 7 && h <= 21) {
-    // Daytime urban neighborhood ambient peaking around rush hours
     const activityWave = Math.sin((Math.PI * (h - 7)) / 14);
     return 56 + 9 * activityWave;
   }
@@ -178,19 +186,20 @@ export function computeComfortMetrics(state: HouseState): ComfortMetrics {
   const { energySavingMode } = state.green;
   const { fireAlarmActive } = state.safety;
 
-  // Base indoor thermal equilibrium drifts slightly with outdoor temp and solar gain
-  const envelopeCoupling = ecoWindowEnabled ? 0.24 : 0.58;
+  // Eco soundproof/insulated window performance only takes effect when windows are closed
+  const effectiveEcoWindow = ecoWindowEnabled && !windowOpen;
+
+  const envelopeCoupling = effectiveEcoWindow ? 0.24 : 0.58;
   const baseIndoor = 23.6;
   let indoorTemp = baseIndoor + (outdoorTemp - baseIndoor) * envelopeCoupling;
 
   const solarHeatGain =
     solarFactor *
     (0.35 + 0.65 * curtainOpenRatio) *
-    (ecoWindowEnabled ? 0.95 : 2.9);
+    (effectiveEcoWindow ? 0.95 : 2.9);
   indoorTemp += solarHeatGain;
 
   if (windowOpen) {
-    // Open windows equalize indoor temperature toward outdoor air
     indoorTemp += (outdoorTemp - indoorTemp) * 0.52;
   }
 
@@ -201,13 +210,12 @@ export function computeComfortMetrics(state: HouseState): ComfortMetrics {
   }
 
   if (fireAlarmActive) {
-    indoorTemp += 4.5;
+    indoorTemp += 1.8;
   }
 
-  // Humidity model
   const diurnalHumidity = 56 - 7 * solarFactor;
   let humidity = diurnalHumidity;
-  if (ecoWindowEnabled && !windowOpen) {
+  if (effectiveEcoWindow) {
     humidity -= 3;
   }
   if (windowOpen) {
@@ -217,22 +225,20 @@ export function computeComfortMetrics(state: HouseState): ComfortMetrics {
     humidity -= windowOpen ? 3 : 9;
   }
 
-  // Acoustic insulation comparison: open window vs ordinary window vs eco soundproof window
   const outdoorNoise = getOutdoorNoiseDb(hour);
-  const windowAttenuation = windowOpen ? 3 : ecoWindowEnabled ? 25 : 12;
+  const windowAttenuation = windowOpen ? 3 : effectiveEcoWindow ? 25 : 12;
   let noiseDb = outdoorNoise - windowAttenuation;
   if (acRunning) {
     noiseDb += 3.5;
   }
   if (fireAlarmActive) {
-    noiseDb += 24;
+    noiseDb += 10;
   }
 
-  // Illuminance (lux): natural daylight filtered by curtains + artificial lighting
   const naturalTransmission =
     (0.22 + 0.78 * curtainOpenRatio) *
     (windowOpen ? 1.08 : 0.96) *
-    (ecoWindowEnabled ? 0.95 : 1.0);
+    (effectiveEcoWindow ? 0.95 : 1.0);
   const naturalLux = solarFactor * 780 * naturalTransmission;
   const colorTempFactor =
     0.85 +
@@ -246,6 +252,38 @@ export function computeComfortMetrics(state: HouseState): ComfortMetrics {
     humidity: Math.round(clamp(humidity, 25, 85)),
     noiseDb: Math.round(clamp(noiseDb, 22, 95)),
     daylightLux: Math.round(clamp(naturalLux + artificialLux, 0, 1500)),
+  };
+}
+
+/**
+ * Compare closed ordinary window vs closed eco soundproof window under current
+ * time-of-day and smart device settings so the UI shows accurate live deltas.
+ */
+export function computeEcoWindowComparison(state: HouseState): EcoWindowComparison {
+  const ordinary = computeComfortMetrics({
+    ...state,
+    comfort: {
+      ...state.comfort,
+      windowOpen: false,
+      ecoWindowEnabled: false,
+    },
+  });
+  const eco = computeComfortMetrics({
+    ...state,
+    comfort: {
+      ...state.comfort,
+      windowOpen: false,
+      ecoWindowEnabled: true,
+    },
+  });
+
+  return {
+    ordinaryTemp: ordinary.indoorTemp,
+    ecoTemp: eco.indoorTemp,
+    ordinaryNoise: ordinary.noiseDb,
+    ecoNoise: eco.noiseDb,
+    noiseReductionDb: Math.max(0, ordinary.noiseDb - eco.noiseDb),
+    tempDiffC: roundTo(Math.abs(ordinary.indoorTemp - eco.indoorTemp), 1),
   };
 }
 
@@ -271,15 +309,14 @@ function computeHourlyDemandKw(options: HourlyDemandOptions): number {
   const baseProfile = BASE_APPLIANCE_PROFILE_KW[hIndex] ?? 1.0;
   const outdoorTemp = getOutdoorTemp(hour);
   const solarFactor = getSolarFactor(hour);
+  const effectiveEcoWindow = ecoWindowEnabled && !windowOpen;
 
-  // Passive HVAC / thermal regulation load driven by outdoor temperature delta
   const thermalDelta = Math.abs(outdoorTemp - 24);
-  let thermalLoad = 0.25 + thermalDelta * (ecoWindowEnabled ? 0.045 : 0.11);
+  let thermalLoad = 0.25 + thermalDelta * (effectiveEcoWindow ? 0.045 : 0.11);
   if (acRunning) {
     thermalLoad += windowOpen ? 1.55 : 0.95;
   }
 
-  // Lighting load (heavier when evening/night or light manually switched on)
   const isEveningOrNight = solarFactor < 0.2;
   let lightingLoad = isEveningOrNight ? 0.35 : 0.08;
   if (livingLightOn) {
@@ -288,7 +325,7 @@ function computeHourlyDemandKw(options: HourlyDemandOptions): number {
 
   let totalDemand = baseProfile + thermalLoad + lightingLoad;
 
-  if (ecoWindowEnabled) {
+  if (effectiveEcoWindow) {
     totalDemand *= 0.88;
   }
   if (energySavingMode) {
@@ -306,7 +343,8 @@ function computeSolarKwAtHour(hour: number, solarEnabled: boolean): number {
   if (solarFactor <= 0) {
     return 0;
   }
-  return 4.6 * Math.pow(solarFactor, 1.15);
+  // 2.6 kW peak residential single-story rooftop PV array
+  return 2.6 * Math.pow(solarFactor, 1.15);
 }
 
 export function computeHourlyEnergySeries(state: HouseState): HourlyEnergySeries {
@@ -319,13 +357,14 @@ export function computeHourlyEnergySeries(state: HouseState): HourlyEnergySeries
   const solarGenerationKw: number[] = [];
 
   for (let hour = 0; hour < 24; hour += 1) {
+    // Fixed reference baseline: ordinary house with afternoon/evening HVAC and evening lights
     const baseline = computeHourlyDemandKw({
       hour,
       ecoWindowEnabled: false,
       energySavingMode: false,
       windowOpen: false,
-      acRunning,
-      livingLightOn,
+      acRunning: hour >= 12 && hour <= 21,
+      livingLightOn: hour >= 18 && hour <= 22,
     });
     const currentDemand = computeHourlyDemandKw({
       hour,
@@ -370,11 +409,11 @@ export function computeGreenMetrics(
   });
   const gridPowerUsageKw = Math.max(0, currentDemandKw - solarPowerKw);
 
-  let dailySavedKwh = 0;
+  let netSavedKwh = 0;
   for (let i = 0; i < 24; i += 1) {
     const baseline = series.baselineLoadKw[i] ?? 0;
     const currentGrid = series.currentGridKw[i] ?? 0;
-    dailySavedKwh += Math.max(0, baseline - currentGrid);
+    netSavedKwh += baseline - currentGrid;
   }
 
   const waterSavedLiters = state.green.rainwaterRecycleActive
@@ -386,7 +425,7 @@ export function computeGreenMetrics(
   return {
     solarPowerKw: roundTo(solarPowerKw, 2),
     gridPowerUsageKw: roundTo(gridPowerUsageKw, 2),
-    dailySavedKwh: roundTo(dailySavedKwh, 1),
+    dailySavedKwh: Math.max(0, roundTo(netSavedKwh, 1)),
     waterSavedLiters,
   };
 }
@@ -407,10 +446,10 @@ export function computeScores(state: HouseState): HouseState['scores'] {
   // 1. Safety score
   let safety = 96;
   if (state.safety.fireAlarmActive) {
-    safety -= 48;
+    safety -= 58;
   }
   if (state.safety.fallDetected) {
-    safety -= 36;
+    safety -= 42;
   }
   if (hasAlert) {
     if (state.safety.emergencyCallStatus === 'calling') {
@@ -424,9 +463,17 @@ export function computeScores(state: HouseState): HouseState['scores'] {
   }
 
   // 2. Comfort score
-  const { indoorTemp, humidity, noiseDb, daylightLux, ecoWindowEnabled, sunHour } =
-    state.comfort;
+  const {
+    indoorTemp,
+    humidity,
+    noiseDb,
+    daylightLux,
+    ecoWindowEnabled,
+    windowOpen,
+    sunHour,
+  } = state.comfort;
   const solarFactor = getSolarFactor(sunHour);
+  const effectiveEcoWindow = ecoWindowEnabled && !windowOpen;
 
   const tempPenalty =
     distanceFromRange(indoorTemp, 22, 26) * 7 +
@@ -438,7 +485,7 @@ export function computeScores(state: HouseState): HouseState['scores'] {
   const luxPenalty = distanceFromRange(daylightLux, luxRange[0], luxRange[1]) * 0.04;
 
   let comfort = 96 - tempPenalty - humidityPenalty - noisePenalty - luxPenalty;
-  if (ecoWindowEnabled) {
+  if (effectiveEcoWindow) {
     comfort += 5;
   }
 
@@ -453,7 +500,7 @@ export function computeScores(state: HouseState): HouseState['scores'] {
   if (state.green.energySavingMode) {
     green += 12;
   }
-  if (state.comfort.ecoWindowEnabled) {
+  if (effectiveEcoWindow) {
     green += 8;
   }
   if (state.smart.acRunning && state.comfort.windowOpen) {
@@ -469,7 +516,11 @@ export function computeScores(state: HouseState): HouseState['scores'] {
   };
   let smart = 72 + sceneBonuses[state.smart.sceneMode];
 
-  if (hasAlert && (state.smart.sceneMode === 'emergency' || state.safety.emergencyCallStatus !== 'idle')) {
+  if (
+    hasAlert &&
+    (state.smart.sceneMode === 'emergency' ||
+      state.safety.emergencyCallStatus !== 'idle')
+  ) {
     smart += 10;
   }
   if (
@@ -478,7 +529,6 @@ export function computeScores(state: HouseState): HouseState['scores'] {
     state.smart.livingLightOn &&
     !hasAlert
   ) {
-    // Daytime strong daylight with light left on
     smart -= 10;
   } else if (solarFactor <= 0.1 && state.smart.livingLightOn) {
     smart += 6;

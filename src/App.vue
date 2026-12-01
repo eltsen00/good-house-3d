@@ -1,37 +1,110 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { useHouseStore } from '@/store/useHouseStore';
+import AlertLocationPopup from '@/ui/AlertLocationPopup.vue';
+import BottomCameraBar from '@/ui/BottomCameraBar.vue';
+import LeftControlDock from '@/ui/LeftControlDock.vue';
+import RightDataDock from '@/ui/RightDataDock.vue';
+import SelectedObjectCard from '@/ui/SelectedObjectCard.vue';
+import TopStatusBar from '@/ui/TopStatusBar.vue';
+import '@/ui/styles/hud.css';
+
+const store = useHouseStore();
+const leftCollapsed = ref<boolean>(false);
+const rightCollapsed = ref<boolean>(false);
+const canvasHostRef = ref<HTMLElement | null>(null);
+const hasMountedCanvas = ref<boolean>(false);
+
+let canvasObserver: MutationObserver | null = null;
+
+function syncCanvasPresence(): void {
+  const host = canvasHostRef.value;
+  hasMountedCanvas.value = host !== null && host.querySelector('canvas') !== null;
+}
+
+onMounted(() => {
+  syncCanvasPresence();
+  if (canvasHostRef.value !== null) {
+    canvasObserver = new MutationObserver(() => {
+      syncCanvasPresence();
+    });
+    canvasObserver.observe(canvasHostRef.value, {
+      childList: true,
+      subtree: true,
+    });
+  }
+});
+
+onBeforeUnmount(() => {
+  if (canvasObserver !== null) {
+    canvasObserver.disconnect();
+    canvasObserver = null;
+  }
+});
+
+const showStandbyPlaceholder = computed<boolean>(
+  () => !hasMountedCanvas.value && store.fps <= 0,
+);
+
+function toggleLeft(): void {
+  leftCollapsed.value = !leftCollapsed.value;
+}
+
+function toggleRight(): void {
+  rightCollapsed.value = !rightCollapsed.value;
+}
+</script>
+
 <template>
-  <main>
-    <h1>“好房子”三维可视化系统</h1>
-    <p>Phase 0 · 空白工程已就绪</p>
-    <p>Vite + Vue 3 + TypeScript + Pinia + Three.js + ECharts</p>
-    <p>本页仅为启动占位，场景、状态库和控制台由各成员后续接入。</p>
-  </main>
+  <div class="app-shell">
+    <!-- Fullscreen 3D Canvas host reserved for Member A's Three.js WebGLRenderer -->
+    <div
+      id="good-house-canvas-container"
+      ref="canvasHostRef"
+      class="scene-canvas-host"
+      data-scene-host="true"
+    >
+      <div
+        v-if="showStandbyPlaceholder"
+        class="scene-canvas-grid"
+        aria-hidden="true"
+      />
+      <div
+        v-if="showStandbyPlaceholder"
+        class="scene-standby-hint"
+        aria-live="polite"
+      >
+        <p class="scene-standby-title">3D 数字孪生视口容器已就绪</p>
+        <p class="scene-standby-sub">
+          等待 Three.js 场景引擎挂载至 #good-house-canvas-container，HUD 全程保持指针透传
+        </p>
+      </div>
+    </div>
+
+    <!-- Floating Digital Twin HUD Overlay (pointer-events: none; interactive cards opt in) -->
+    <div class="hud-overlay">
+      <TopStatusBar
+        :left-collapsed="leftCollapsed"
+        :right-collapsed="rightCollapsed"
+        @toggle-left="toggleLeft"
+        @toggle-right="toggleRight"
+      />
+
+      <AlertLocationPopup />
+
+      <LeftControlDock
+        :collapsed="leftCollapsed"
+        @toggle="toggleLeft"
+      />
+
+      <RightDataDock
+        :collapsed="rightCollapsed"
+        @toggle="toggleRight"
+      />
+
+      <SelectedObjectCard />
+
+      <BottomCameraBar />
+    </div>
+  </div>
 </template>
-
-<style>
-:root {
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  color: #24364b;
-  background: #f5f7fa;
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-}
-
-body {
-  margin: 0;
-}
-
-main {
-  box-sizing: border-box;
-  max-width: 60rem;
-  margin: 0 auto;
-  padding: 12vh 1.5rem;
-}
-
-h1 {
-  font-size: clamp(1.5rem, 4vw, 2.5rem);
-}
-
-p {
-  line-height: 1.8;
-}
-</style>

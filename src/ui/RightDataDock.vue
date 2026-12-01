@@ -1,0 +1,153 @@
+<script setup lang="ts">
+import { computed } from 'vue';
+import { useHouseStore } from '@/store/useHouseStore';
+import { getScoreBadgeClass } from '@/ui/labels';
+
+defineProps<{
+  collapsed: boolean;
+}>();
+
+const emit = defineEmits<{
+  toggle: [];
+}>();
+
+const store = useHouseStore();
+
+const isGreenFocus = computed<boolean>(() => store.activeTab === 'green');
+
+const dailyTotals = computed<{
+  baselineKwh: number;
+  gridKwh: number;
+  solarKwh: number;
+}>(() => {
+  const series = store.hourlyEnergySeries;
+  const sum = (list: number[]): number =>
+    Math.round(list.reduce((acc, val) => acc + val, 0) * 10) / 10;
+  return {
+    baselineKwh: sum(series.baselineLoadKw),
+    gridKwh: sum(series.currentGridKw),
+    solarKwh: sum(series.solarGenerationKw),
+  };
+});
+</script>
+
+<template>
+  <button
+    v-if="collapsed"
+    type="button"
+    class="hud-dock-collapsed-btn is-right hud-surface hud-interactive"
+    @click="emit('toggle')"
+  >
+    ‹ 数据大屏
+  </button>
+
+  <aside v-else class="hud-dock-right hud-surface hud-interactive">
+    <div class="hud-dock-header">
+      <h2 class="hud-dock-title">实时评估与能源大屏</h2>
+      <button type="button" class="hud-icon-btn" @click="emit('toggle')">
+        收起
+      </button>
+    </div>
+
+    <div class="hud-dock-body">
+      <section class="hud-section">
+        <div class="hud-section-head">
+          <span>四维评估雷达</span>
+          <span class="hud-badge" :class="getScoreBadgeClass(store.overallScore)">
+            综合 {{ store.overallScore }}
+          </span>
+        </div>
+        <slot name="radar">
+          <div class="slot-summary-grid">
+            <span>安全 {{ store.scores.safety }}</span>
+            <span>舒适 {{ store.scores.comfort }}</span>
+            <span>绿色 {{ store.scores.green }}</span>
+            <span>智慧 {{ store.scores.smart }}</span>
+          </div>
+        </slot>
+      </section>
+
+      <section class="hud-section">
+        <div class="hud-section-head">
+          <span>{{ isGreenFocus ? '光伏发电仪表' : '室内环境仪表' }}</span>
+          <span class="hud-badge">
+            {{ isGreenFocus ? '绿色监测' : '舒适监测' }}
+          </span>
+        </div>
+        <slot name="gauge">
+          <div v-if="isGreenFocus" class="slot-summary-grid">
+            <span>光伏 {{ store.green.solarPowerKw }} kW</span>
+            <span>电网 {{ store.green.gridPowerUsageKw }} kW</span>
+            <span>节电 {{ store.green.dailySavedKwh }} kWh</span>
+            <span>节水 {{ store.green.waterSavedLiters }} L</span>
+          </div>
+          <div v-else class="slot-summary-grid">
+            <span>温度 {{ store.comfort.indoorTemp }} °C</span>
+            <span>湿度 {{ store.comfort.humidity }} %</span>
+            <span>噪音 {{ store.comfort.noiseDb }} dB</span>
+            <span>照度 {{ store.comfort.daylightLux }} lx</span>
+          </div>
+        </slot>
+      </section>
+
+      <section class="hud-section">
+        <div class="hud-section-head">
+          <span>24h 能耗与光伏对比</span>
+          <span class="hud-badge is-ok">省 {{ store.green.dailySavedKwh }} kWh</span>
+        </div>
+        <slot name="trend">
+          <div class="slot-summary-list">
+            <div class="slot-line">
+              <span>基准总耗电</span>
+              <strong>{{ dailyTotals.baselineKwh }} kWh</strong>
+            </div>
+            <div class="slot-line">
+              <span>当前电网取电</span>
+              <strong>{{ dailyTotals.gridKwh }} kWh</strong>
+            </div>
+            <div class="slot-line">
+              <span>光伏总发电</span>
+              <strong>{{ dailyTotals.solarKwh }} kWh</strong>
+            </div>
+          </div>
+        </slot>
+      </section>
+    </div>
+  </aside>
+</template>
+
+<style scoped>
+.slot-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+  font-size: 11px;
+  color: var(--hud-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.slot-summary-grid > span {
+  padding: 5px 7px;
+  border-radius: 6px;
+  background: rgba(6, 15, 29, 0.55);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.slot-summary-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.slot-line {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--hud-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.slot-line strong {
+  color: var(--hud-text);
+}
+</style>
