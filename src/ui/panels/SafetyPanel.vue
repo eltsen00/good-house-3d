@@ -157,10 +157,11 @@ const callButtonText = computed<string>(() => {
         <button
           type="button"
           class="hud-btn"
-          :disabled="!store.hasActiveAlert"
+          :class="{ 'is-danger': store.smart.sceneMode === 'emergency' }"
+          :disabled="!store.hasActiveAlert || store.smart.sceneMode === 'emergency'"
           @click="store.applySceneMode('emergency')"
         >
-          应急联动
+          {{ store.smart.sceneMode === 'emergency' ? '应急已联动' : '应急联动' }}
         </button>
       </div>
     </div>

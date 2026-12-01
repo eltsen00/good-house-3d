@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useHouseStore } from '@/store/useHouseStore';
 import AlertLocationPopup from '@/ui/AlertLocationPopup.vue';
 import BottomCameraBar from '@/ui/BottomCameraBar.vue';
@@ -56,6 +56,21 @@ const showStandbyPlaceholder = computed<boolean>(
   () => !hasMountedCanvas.value && store.fps <= 0,
 );
 
+watch(
+  () => store.activeTab,
+  () => {
+    leftCollapsed.value = false;
+  },
+);
+
+function handleOverlayClick(event: MouseEvent): void {
+  const target = event.target as HTMLElement | null;
+  const button = target?.closest('button');
+  if (button instanceof HTMLButtonElement) {
+    button.blur();
+  }
+}
+
 function toggleLeft(): void {
   leftCollapsed.value = !leftCollapsed.value;
 }
@@ -92,7 +107,7 @@ function toggleRight(): void {
     </div>
 
     <!-- Floating Digital Twin HUD Overlay (pointer-events: none; interactive cards opt in) -->
-    <div class="hud-overlay">
+    <div class="hud-overlay" @click="handleOverlayClick">
       <TopStatusBar
         :left-collapsed="leftCollapsed"
         :right-collapsed="rightCollapsed"

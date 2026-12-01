@@ -613,20 +613,25 @@ export function createInitialHouseState(): HouseState {
   return initialState;
 }
 
-export function getScenePresetPatch(mode: SmartSceneMode): {
+export function getScenePresetPatch(
+  mode: SmartSceneMode,
+  sunHour: number = DEFAULT_SUN_HOUR,
+): {
   smart: HouseState['smart'];
   windowOpen?: boolean;
   energySavingMode?: boolean;
   characterAction?: CharacterAction;
 } {
+  const isDaylightAbundant = getSolarFactor(sunHour) > 0.35;
+
   switch (mode) {
     case 'home':
       return {
         smart: {
           sceneMode: 'home',
-          livingLightOn: true,
-          lightColorTemp: 4000,
-          curtainOpenRatio: 0.8,
+          livingLightOn: !isDaylightAbundant,
+          lightColorTemp: isDaylightAbundant ? 4000 : 3400,
+          curtainOpenRatio: isDaylightAbundant ? 0.8 : 0.3,
           acRunning: true,
         },
         energySavingMode: false,

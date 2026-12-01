@@ -24,9 +24,13 @@ const alertSummary = computed<{
     };
   }
   if (fire) {
+    const locationDetail =
+      store.safety.fireLocation === 'living'
+        ? '客厅活动区 / 烟感节点（应急疏散引导已准备）'
+        : '厨房灶台 / 烟感节点（应急疏散引导已准备）';
     return {
       title: `消防紧急告警：${fireRoom}检测到烟感火情`,
-      detail: `定位区域：${fireRoom}灶台 / 烟感节点（应急疏散引导已准备）`,
+      detail: `定位区域：${locationDetail}`,
       targetCamera: store.safety.fireLocation === 'living' ? 'living' : 'kitchen',
     };
   }

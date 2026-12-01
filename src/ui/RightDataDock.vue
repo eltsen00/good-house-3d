@@ -57,14 +57,16 @@ const dailyTotals = computed<{
             综合 {{ store.overallScore }}
           </span>
         </div>
-        <slot name="radar">
-          <div class="slot-summary-grid">
-            <span>安全 {{ store.scores.safety }}</span>
-            <span>舒适 {{ store.scores.comfort }}</span>
-            <span>绿色 {{ store.scores.green }}</span>
-            <span>智慧 {{ store.scores.smart }}</span>
-          </div>
-        </slot>
+        <div class="slot-box slot-box-radar">
+          <slot name="radar">
+            <div class="slot-summary-grid">
+              <span>安全 {{ store.scores.safety }}</span>
+              <span>舒适 {{ store.scores.comfort }}</span>
+              <span>绿色 {{ store.scores.green }}</span>
+              <span>智慧 {{ store.scores.smart }}</span>
+            </div>
+          </slot>
+        </div>
       </section>
 
       <section class="hud-section">
@@ -74,20 +76,22 @@ const dailyTotals = computed<{
             {{ isGreenFocus ? '绿色监测' : '舒适监测' }}
           </span>
         </div>
-        <slot name="gauge">
-          <div v-if="isGreenFocus" class="slot-summary-grid">
-            <span>光伏 {{ store.green.solarPowerKw }} kW</span>
-            <span>电网 {{ store.green.gridPowerUsageKw }} kW</span>
-            <span>节电 {{ store.green.dailySavedKwh }} kWh</span>
-            <span>节水 {{ store.green.waterSavedLiters }} L</span>
-          </div>
-          <div v-else class="slot-summary-grid">
-            <span>温度 {{ store.comfort.indoorTemp }} °C</span>
-            <span>湿度 {{ store.comfort.humidity }} %</span>
-            <span>噪音 {{ store.comfort.noiseDb }} dB</span>
-            <span>照度 {{ store.comfort.daylightLux }} lx</span>
-          </div>
-        </slot>
+        <div class="slot-box slot-box-gauge">
+          <slot name="gauge">
+            <div v-if="isGreenFocus" class="slot-summary-grid">
+              <span>光伏 {{ store.green.solarPowerKw }} kW</span>
+              <span>电网 {{ store.green.gridPowerUsageKw }} kW</span>
+              <span>节电 {{ store.green.dailySavedKwh }} kWh</span>
+              <span>节水 {{ store.green.waterSavedLiters }} L</span>
+            </div>
+            <div v-else class="slot-summary-grid">
+              <span>温度 {{ store.comfort.indoorTemp }} °C</span>
+              <span>湿度 {{ store.comfort.humidity }} %</span>
+              <span>噪音 {{ store.comfort.noiseDb }} dB</span>
+              <span>照度 {{ store.comfort.daylightLux }} lx</span>
+            </div>
+          </slot>
+        </div>
       </section>
 
       <section class="hud-section">
@@ -100,22 +104,24 @@ const dailyTotals = computed<{
             省 {{ store.green.dailySavedKwh }} kWh
           </span>
         </div>
-        <slot name="trend">
-          <div class="slot-summary-list">
-            <div class="slot-line">
-              <span>基准总耗电</span>
-              <strong>{{ dailyTotals.baselineKwh }} kWh</strong>
+        <div class="slot-box slot-box-trend">
+          <slot name="trend">
+            <div class="slot-summary-list">
+              <div class="slot-line">
+                <span>基准总耗电</span>
+                <strong>{{ dailyTotals.baselineKwh }} kWh</strong>
+              </div>
+              <div class="slot-line">
+                <span>当前电网取电</span>
+                <strong>{{ dailyTotals.gridKwh }} kWh</strong>
+              </div>
+              <div class="slot-line">
+                <span>光伏总发电</span>
+                <strong>{{ dailyTotals.solarKwh }} kWh</strong>
+              </div>
             </div>
-            <div class="slot-line">
-              <span>当前电网取电</span>
-              <strong>{{ dailyTotals.gridKwh }} kWh</strong>
-            </div>
-            <div class="slot-line">
-              <span>光伏总发电</span>
-              <strong>{{ dailyTotals.solarKwh }} kWh</strong>
-            </div>
-          </div>
-        </slot>
+          </slot>
+        </div>
       </section>
     </div>
   </aside>
@@ -130,6 +136,22 @@ const dailyTotals = computed<{
 .dock-body-charts .hud-section {
   padding: 7px 9px;
   gap: 5px;
+}
+
+.slot-box {
+  width: 100%;
+}
+
+.slot-box-radar {
+  min-height: 124px;
+}
+
+.slot-box-gauge {
+  min-height: 133px;
+}
+
+.slot-box-trend {
+  min-height: 126px;
 }
 
 .slot-summary-grid {

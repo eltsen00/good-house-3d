@@ -232,7 +232,7 @@ export const useHouseStore = defineStore('house', {
 
     // --- Smart module ---
     applySceneMode(mode: SmartSceneMode): void {
-      const patch = getScenePresetPatch(mode);
+      const patch = getScenePresetPatch(mode, this.comfort.sunHour);
       this.smart = { ...patch.smart };
 
       if (patch.windowOpen !== undefined) {
