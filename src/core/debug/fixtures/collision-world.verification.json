@@ -1,0 +1,270 @@
+{
+  "asset": "collision-world.glb",
+  "source": "https://raw.githubusercontent.com/mrdoob/three.js/r187/examples/models/gltf/collision-world.glb",
+  "bytes": 94556,
+  "sha256": "07524c7fd5829c6dc354d0b129f78943c47a8737d141496c6d611f5ee2d00864",
+  "bounds": {
+    "min": [
+      -15.203739166259766,
+      -2.9039840698242188,
+      -14.126470565795898
+    ],
+    "max": [
+      19.15411376953125,
+      5.696079254150391,
+      20.23138427734375
+    ],
+    "size": [
+      34.357852935791016,
+      8.60006332397461,
+      34.35785484313965
+    ]
+  },
+  "triangles": 1754,
+  "meshes": 1,
+  "viewpoints": [
+    {
+      "id": "test-west-platform",
+      "label": "测试视点：西侧平台",
+      "xz": [
+        -10,
+        12
+      ],
+      "targetXZ": [
+        -10,
+        16
+      ],
+      "floorY": 0.482,
+      "position": [
+        -10,
+        2.132,
+        12
+      ],
+      "lookAt": [
+        -10,
+        2.132,
+        16
+      ],
+      "bodyCapsuleClear": true,
+      "lookRayClear": true,
+      "nearestLookRayHit": 8.2314
+    },
+    {
+      "id": "test-central-walkway",
+      "label": "测试视点：中央高台",
+      "xz": [
+        -4,
+        4
+      ],
+      "targetXZ": [
+        -4,
+        -2
+      ],
+      "floorY": 0.7779,
+      "position": [
+        -4,
+        2.4279,
+        4
+      ],
+      "lookAt": [
+        -4,
+        2.4279,
+        -2
+      ],
+      "bodyCapsuleClear": true,
+      "lookRayClear": true,
+      "nearestLookRayHit": 18.1265
+    },
+    {
+      "id": "test-lower-basin",
+      "label": "测试视点：下层平地",
+      "xz": [
+        0,
+        0
+      ],
+      "targetXZ": [
+        4,
+        0
+      ],
+      "floorY": -1.7448,
+      "position": [
+        0,
+        -0.0948,
+        0
+      ],
+      "lookAt": [
+        4,
+        -0.0948,
+        0
+      ],
+      "bodyCapsuleClear": true,
+      "lookRayClear": true,
+      "nearestLookRayHit": 4.6595
+    },
+    {
+      "id": "test-east-lane",
+      "label": "测试视点：东侧通道",
+      "xz": [
+        16,
+        0
+      ],
+      "targetXZ": [
+        16,
+        -6
+      ],
+      "floorY": 0.2698,
+      "position": [
+        16,
+        1.9198,
+        0
+      ],
+      "lookAt": [
+        16,
+        1.9198,
+        -6
+      ],
+      "bodyCapsuleClear": true,
+      "lookRayClear": true,
+      "nearestLookRayHit": 12.5586
+    },
+    {
+      "id": "test-east-lane-end",
+      "label": "测试视点：东侧通道端部",
+      "xz": [
+        16,
+        -10
+      ],
+      "targetXZ": [
+        16,
+        -4
+      ],
+      "floorY": 0.2698,
+      "position": [
+        16,
+        1.9198,
+        -10
+      ],
+      "lookAt": [
+        16,
+        1.9198,
+        -4
+      ],
+      "bodyCapsuleClear": true,
+      "lookRayClear": true,
+      "nearestLookRayHit": 28.389
+    }
+  ],
+  "routes": [
+    {
+      "points": [
+        [
+          -10,
+          12
+        ],
+        [
+          -10,
+          16
+        ]
+      ],
+      "samples": 41,
+      "maxFloorChange": 0,
+      "minFloorNormalY": 1
+    },
+    {
+      "points": [
+        [
+          -4,
+          4
+        ],
+        [
+          -4,
+          -8
+        ]
+      ],
+      "samples": 121,
+      "maxFloorChange": 0,
+      "minFloorNormalY": 1
+    },
+    {
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          4,
+          0
+        ]
+      ],
+      "samples": 41,
+      "maxFloorChange": 0,
+      "minFloorNormalY": 1
+    },
+    {
+      "points": [
+        [
+          16,
+          16
+        ],
+        [
+          16,
+          -10
+        ]
+      ],
+      "samples": 261,
+      "maxFloorChange": 0,
+      "minFloorNormalY": 1
+    }
+  ],
+  "capsule": {
+    "radius": 0.35,
+    "bottomCenterAboveFloor": 0.36,
+    "topCenterAboveFloor": 1.45,
+    "totalHeight": 1.8
+  },
+  "wallAcceptance": {
+    "method": "Actual WalkController + WalkCollisionWorld via Vite SSR, fake focused canvas, original imported GLB geometry",
+    "inputFeet": [16, 0.2898, 0],
+    "initialCamera": [16, 1.8718, 0],
+    "lookAt": [20, 1.8718, 0],
+    "direction": [1, 0, 0],
+    "wallPlaneX": 17.02608871459961,
+    "wallNormal": [-1, 0, 0],
+    "wallYRange": [0.26976919174194336, 1.9897570610046387],
+    "wallZRange": [-4.886232376098633, 1.54937744140625],
+    "wallDistanceFromInput": 1.0260887145996094,
+    "controllerRadius": 0.25,
+    "controllerHeight": 1.7,
+    "controllerEyeHeight": 1.6,
+    "controllerSpeed": 2.8,
+    "frames": 600,
+    "frameSeconds": 0.016666666666666666,
+    "heldKey": "KeyW",
+    "stableFromSeconds": 0.5,
+    "finalFeet": [16.77608771459961, 0.2697701917419435, 0.000023976269609701703],
+    "finalCamera": [16.77608771459961, 1.8697701917419436, 0.000023976269609701703],
+    "messages": [],
+    "activeAfter": true,
+    "resetObserved": false,
+    "positionTolerance": 0.003,
+    "verifiedDoorOpening": false,
+    "note": "No browser visual claim. Existing wider open lanes are not asserted to be door openings."
+  },
+  "spawn": {
+    "feet": [
+      -4,
+      0.7979,
+      4
+    ],
+    "camera": [
+      -4,
+      2.4279,
+      4
+    ],
+    "lookAt": [
+      -4,
+      2.4279,
+      -2
+    ]
+  }
+}
