@@ -14,6 +14,9 @@ npm-debug.log*
 yarn-debug.log*
 pnpm-debug.log*
 
+# Per-developer AI identity/tasks; shared AI_CONTEXT.md remains tracked
+AI_CONTEXT.local.md
+
 # Env
 .env
 .env.*
