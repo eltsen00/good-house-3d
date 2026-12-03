@@ -1,0 +1,731 @@
+{
+  "model": "../house.glb",
+  "revision": "B-FAMILY-INTERIOR-09",
+  "coordinateSystem": {
+    "units": "m",
+    "east": "+X",
+    "up": "+Y",
+    "south": "+Z",
+    "interiorFloorY": 0
+  },
+  "shellFootprintMetres": [
+    10.2,
+    8.4
+  ],
+  "stats": {
+    "bytes": 3533684,
+    "triangles": 107784,
+    "materials": 19,
+    "primitives": 124,
+    "maxTexturePx": 1024
+  },
+  "validation": {
+    "testedHouseDrawCalls": {
+      "overview": 124,
+      "living": 70,
+      "kitchen": 47,
+      "bedroom": 36,
+      "roof": 124
+    },
+    "gardenActiveDrawCalls": 125,
+    "electricalOverlayActiveDrawCalls": 125,
+    "lighting": "isolated house, single colour pass, no shadows"
+  },
+  "features": {
+    "familyLighting": {
+      "presetStateField": "smart.sceneMode",
+      "presetIds": [
+        "home",
+        "sleep",
+        "away",
+        "emergency"
+      ],
+      "roomGrouping": {
+        "Light_Cove_Living": [
+          "Light_Cove_Living_1",
+          "Light_Cove_Living_2",
+          "Light_Cove_Living_3"
+        ],
+        "Light_Kitchen": [
+          "Light_Kitchen_3",
+          "Light_Kitchen_4",
+          "Light_Kitchen_5",
+          "Light_Kitchen_6"
+        ],
+        "Light_Hall_Night": [
+          "Light_Hall_Guide_10",
+          "Light_Hall_Guide_11",
+          "Light_Hall_Guide_12",
+          "Bath_NightLight"
+        ]
+      },
+      "emitters": [
+        {
+          "node": "Bath_NightLight",
+          "aimWorld": [
+            -0.6,
+            0.07,
+            -2.2
+          ],
+          "kelvin": 2700,
+          "scenes": [
+            "sleep",
+            "emergency"
+          ],
+          "renderedIn": "Family_Light_Diffusers",
+          "previewPowerW": 4,
+          "fixtureSizeM": 0.18
+        },
+        {
+          "node": "Light_Bath",
+          "aimWorld": [
+            0.02,
+            0.35,
+            -3.2
+          ],
+          "kelvin": 4000,
+          "scenes": [
+            "home",
+            "emergency"
+          ],
+          "renderedIn": "Family_Light_Diffusers",
+          "previewPowerW": 55,
+          "fixtureSizeM": 0.28
+        },
+        {
+          "node": "Light_Bath_Mirror",
+          "aimWorld": [
+            -0.79,
+            1.24,
+            -3.25
+          ],
+          "kelvin": 4000,
+          "scenes": [
+            "home"
+          ],
+          "renderedIn": "Family_Light_Diffusers",
+          "previewPowerW": 30,
+          "fixtureSizeM": 0.36
+        },
+        {
+          "node": "Light_Bedroom",
+          "kelvin": 2900,
+          "scenes": [
+            "home"
+          ]
+        },
+        {
+          "node": "Light_Bedroom2",
+          "kelvin": 2900,
+          "scenes": [
+            "home"
+          ]
+        },
+        {
+          "node": "Light_Bedside_Main",
+          "aimWorld": [
+            -2.08,
+            0.52,
+            3.22
+          ],
+          "kelvin": 2700,
+          "scenes": [
+            "home",
+            "sleep"
+          ],
+          "renderedIn": "Family_Light_Diffusers",
+          "previewPowerW": 19,
+          "fixtureSizeM": 0.24
+        },
+        {
+          "node": "Light_Bedside_Second",
+          "aimWorld": [
+            -2.07,
+            0.52,
+            -3.23
+          ],
+          "kelvin": 2700,
+          "scenes": [
+            "home",
+            "sleep"
+          ],
+          "renderedIn": "Family_Light_Diffusers",
+          "previewPowerW": 19,
+          "fixtureSizeM": 0.24
+        },
+        {
+          "node": "Light_Cove_Living_1",
+          "aimWorld": [
+            1.04,
+            2.41,
+            1.25
+          ],
+          "kelvin": 3000,
+          "scenes": [
+            "home"
+          ],
+          "renderedIn": "Family_Light_Diffusers",
+          "previewPowerW": 12,
+          "fixtureSizeM": 0.9
+        },
+        {
+          "node": "Light_Cove_Living_2",
+          "aimWorld": [
+            3.91,
+            2.42,
+            1.45
+          ],
+          "kelvin": 3000,
+          "scenes": [
+            "home"
+          ],
+          "renderedIn": "Family_Light_Diffusers",
+          "previewPowerW": 12,
+          "fixtureSizeM": 0.9
+        },
+        {
+          "node": "Light_Cove_Living_3",
+          "aimWorld": [
+            2.69,
+            2.44,
+            3.0
+          ],
+          "kelvin": 3000,
+          "scenes": [
+            "home"
+          ],
+          "renderedIn": "Family_Light_Diffusers",
+          "previewPowerW": 12,
+          "fixtureSizeM": 0.9
+        },
+        {
+          "node": "Light_Dining",
+          "kelvin": 2800,
+          "scenes": [
+            "home"
+          ]
+        },
+        {
+          "node": "Light_Entry",
+          "aimWorld": [
+            -0.72,
+            0.0,
+            3.07
+          ],
+          "kelvin": 3000,
+          "scenes": [
+            "home",
+            "emergency"
+          ],
+          "renderedIn": "Family_Light_Diffusers",
+          "previewPowerW": 44,
+          "fixtureSizeM": 0.22
+        },
+        {
+          "node": "Light_Entry_Inner",
+          "aimWorld": [
+            -0.72,
+            0.0,
+            1.66
+          ],
+          "kelvin": 3000,
+          "scenes": [
+            "home",
+            "emergency"
+          ],
+          "renderedIn": "Family_Light_Diffusers",
+          "previewPowerW": 44,
+          "fixtureSizeM": 0.22
+        },
+        {
+          "node": "Light_Floor_Living",
+          "aimWorld": [
+            4.16,
+            0.51,
+            3.12
+          ],
+          "kelvin": 3000,
+          "scenes": [
+            "home"
+          ],
+          "renderedIn": "Family_Light_Diffusers",
+          "previewPowerW": 52,
+          "fixtureSizeM": 0.34
+        },
+        {
+          "node": "Light_Garden",
+          "aimWorld": [
+            6.07,
+            -0.15,
+            2.03
+          ],
+          "kelvin": 3000,
+          "scenes": [
+            "home",
+            "emergency"
+          ],
+          "renderedIn": "Family_Light_Diffusers",
+          "previewPowerW": 3,
+          "fixtureSizeM": 0.14
+        },
+        {
+          "node": "Light_Garden_2",
+          "aimWorld": [
+            6.07,
+            -0.15,
+            4.0
+          ],
+          "kelvin": 3000,
+          "scenes": [
+            "home",
+            "emergency"
+          ],
+          "renderedIn": "Family_Light_Diffusers",
+          "previewPowerW": 3,
+          "fixtureSizeM": 0.14
+        },
+        {
+          "node": "Light_Garden_3",
+          "aimWorld": [
+            6.050000000000001,
+            -0.15,
+            6.1
+          ],
+          "kelvin": 3000,
+          "scenes": [
+            "home",
+            "emergency"
+          ],
+          "renderedIn": "Family_Light_Diffusers",
+          "previewPowerW": 3,
+          "fixtureSizeM": 0.14
+        },
+        {
+          "node": "Light_Hall_Guide_10",
+          "aimWorld": [
+            -0.55,
+            0.06,
+            -0.29
+          ],
+          "kelvin": 2700,
+          "scenes": [
+            "sleep",
+            "emergency"
+          ],
+          "renderedIn": "Family_Light_Diffusers",
+          "previewPowerW": 4,
+          "fixtureSizeM": 0.18
+        },
+        {
+          "node": "Light_Hall_Guide_11",
+          "aimWorld": [
+            -0.55,
+            0.06,
+            -0.97
+          ],
+          "kelvin": 2700,
+          "scenes": [
+            "sleep",
+            "emergency"
+          ],
+          "renderedIn": "Family_Light_Diffusers",
+          "previewPowerW": 4,
+          "fixtureSizeM": 0.18
+        },
+        {
+          "node": "Light_Hall_Guide_12",
+          "aimWorld": [
+            -0.55,
+            0.06,
+            -1.42
+          ],
+          "kelvin": 2700,
+          "scenes": [
+            "sleep",
+            "emergency"
+          ],
+          "renderedIn": "Family_Light_Diffusers",
+          "previewPowerW": 4,
+          "fixtureSizeM": 0.18
+        },
+        {
+          "node": "Light_Kitchen_3",
+          "aimWorld": [
+            2.28,
+            0.65,
+            -1.79
+          ],
+          "kelvin": 4000,
+          "scenes": [
+            "home"
+          ],
+          "renderedIn": "Family_Light_Diffusers",
+          "previewPowerW": 27,
+          "fixtureSizeM": 0.29
+        },
+        {
+          "node": "Light_Kitchen_4",
+          "aimWorld": [
+            2.28,
+            0.65,
+            -3.25
+          ],
+          "kelvin": 4000,
+          "scenes": [
+            "home"
+          ],
+          "renderedIn": "Family_Light_Diffusers",
+          "previewPowerW": 27,
+          "fixtureSizeM": 0.29
+        },
+        {
+          "node": "Light_Kitchen_5",
+          "aimWorld": [
+            3.94,
+            0.65,
+            -1.79
+          ],
+          "kelvin": 4000,
+          "scenes": [
+            "home"
+          ],
+          "renderedIn": "Family_Light_Diffusers",
+          "previewPowerW": 27,
+          "fixtureSizeM": 0.29
+        },
+        {
+          "node": "Light_Kitchen_6",
+          "aimWorld": [
+            3.94,
+            0.65,
+            -3.25
+          ],
+          "kelvin": 4000,
+          "scenes": [
+            "home"
+          ],
+          "renderedIn": "Family_Light_Diffusers",
+          "previewPowerW": 27,
+          "fixtureSizeM": 0.29
+        },
+        {
+          "node": "Light_Kitchen_Counter",
+          "aimWorld": [
+            4.48,
+            0.92,
+            -3.42
+          ],
+          "kelvin": 4000,
+          "scenes": [
+            "home"
+          ],
+          "renderedIn": "Family_Light_Diffusers",
+          "previewPowerW": 28,
+          "fixtureSizeM": 0.55
+        },
+        {
+          "node": "Light_LivingRoom",
+          "kelvin": 3000,
+          "scenes": [
+            "home"
+          ],
+          "stateField": "smart.livingLightOn"
+        },
+        {
+          "node": "Light_Porch",
+          "aimWorld": [
+            -0.027,
+            0.43,
+            5.33
+          ],
+          "kelvin": 2700,
+          "scenes": [
+            "home",
+            "emergency"
+          ],
+          "renderedIn": "Family_Light_Diffusers",
+          "previewPowerW": 45,
+          "fixtureSizeM": 0.27
+        },
+        {
+          "node": "Light_Porch_East",
+          "aimWorld": [
+            4.1,
+            0.43,
+            5.33
+          ],
+          "kelvin": 2700,
+          "scenes": [
+            "home",
+            "emergency"
+          ],
+          "renderedIn": "Family_Light_Diffusers",
+          "previewPowerW": 45,
+          "fixtureSizeM": 0.27
+        }
+      ],
+      "fixtureBatch": "Family_Light_Diffusers",
+      "livingCollar": {
+        "widthM": 0.2,
+        "lowerElevationM": 2.69
+      },
+      "bedroomTrimM": 0.066
+    },
+    "interiorFinishes": {
+      "bathWalls": {
+        "node": "Wet_Wall_Tile",
+        "tileDimensionsMetres": [
+          0.6,
+          0.3
+        ],
+        "dryDadoHeightMetres": 1.2,
+        "wetHeightMetres": 2.1
+      },
+      "bathFloor": {
+        "node": "Building_Floors",
+        "tileDimensionsMetres": [
+          0.3,
+          0.3
+        ]
+      },
+      "skirting": {
+        "node": "Interior_Skirting",
+        "heightMetres": 0.08,
+        "thicknessMetres": 0.012
+      },
+      "bedroomCurtains": [
+        "Curtain_Bedroom",
+        "Curtain_Bedroom2"
+      ]
+    },
+    "terraceDining": {
+      "table": "Table_Terrace",
+      "chairs": [
+        "Chair_Terrace_1",
+        "Chair_Terrace_2"
+      ],
+      "renderBatch": "Terrace_Deck",
+      "tableDiameterMetres": 0.8,
+      "tableHeightAboveDeckMetres": 0.75,
+      "seatHeightAboveDeckMetres": 0.45,
+      "backHeightAboveDeckMetres": 0.85,
+      "testedWestWalkStripMetres": 0.92
+    },
+    "electricalOverlay": {
+      "model": "../electrical-overlay.glb",
+      "root": "Electrical_Overlay",
+      "defaultVisible": false,
+      "purpose": "schematic, not a construction drawing",
+      "separateDrawCalls": 1,
+      "meter": "Meter_Utility",
+      "panel": "Panel_Electrical",
+      "bathSwitch": "Switch_Bath",
+      "circuits": [
+        {
+          "id": "L1",
+          "label": "\u7167\u660e",
+          "color": "#dc9e37"
+        },
+        {
+          "id": "L2",
+          "label": "\u666e\u901a\u63d2\u5ea7",
+          "color": "#779865"
+        },
+        {
+          "id": "L3",
+          "label": "\u53a8\u623f\u8bbe\u5907",
+          "color": "#ad735c"
+        },
+        {
+          "id": "L4",
+          "label": "\u7a7a\u8c03",
+          "color": "#4d98b1"
+        },
+        {
+          "id": "L5",
+          "label": "\u536b\u6d74\u8bbe\u5907",
+          "color": "#987eb1"
+        },
+        {
+          "id": "L6",
+          "label": "\u5ba4\u5916\u9632\u6e85\u63d2\u5ea7",
+          "color": "#b9a15e"
+        }
+      ]
+    },
+    "solar": {
+      "arrayNode": "SolarPanel_Roof",
+      "panelCount": 6,
+      "panelWattsStc": 405,
+      "arrayNameplateKwpDc": 2.43,
+      "powerStateField": "green.solarPowerKw"
+    },
+    "water": {
+      "tank": "Rainwater_Tank",
+      "legacyTankLocator": "Greywater_Tank",
+      "use": "garden irrigation",
+      "collectionWaypoints": [
+        "Rainwater_Outlet",
+        "Rainwater_Collector_Wall",
+        "Rainwater_Collector_End",
+        "Rainwater_Filter_Inlet",
+        "Rainwater_FirstFlush_Tee",
+        "Rainwater_Tank_Inlet"
+      ],
+      "overflowWaypoints": [
+        "Rainwater_Overflow_Outlet",
+        "RainGarden"
+      ],
+      "irrigation": {
+        "tap": "Garden_Tap",
+        "routes": "Garden_Drip",
+        "outlets": [
+          "Garden_Bed_1",
+          "Garden_Bed_2"
+        ],
+        "stateToggle": "green.rainwaterRecycleActive",
+        "savedRunningTotal": "green.waterSavedLiters",
+        "flowLitresPerMinute": 0.5,
+        "simulatedInitialStorageLitres": 120,
+        "simulatedCapacityLitres": 400
+      }
+    },
+    "bathDoor": {
+      "node": "Door_Bath",
+      "slideAxis": "X",
+      "slideTravelM": 0.988,
+      "closedOffsetM": -0.988,
+      "restOpen": true,
+      "clearOpeningM": 0.93
+    },
+    "washerHatch": {
+      "node": "Washer_Bath_Door",
+      "toShowerMetres": 0.4415,
+      "hingeAxis": "Y",
+      "openAngleDeg": 90
+    },
+    "shower": {
+      "leading": "Shower_SlideWest_Leading",
+      "follower": "Shower_SlideWest_Follower",
+      "clearEntryMetres": 0.675,
+      "wetFloorDrain": "Shower_LinearDrain"
+    },
+    "living": {
+      "seatAndScreenCentreZ": 0.72,
+      "screenCentreY": 1.155,
+      "tableTopY": 0.766,
+      "diningCentreXZ": [
+        1.09,
+        -0.55
+      ],
+      "diningDimensionsXZ": [
+        1.38,
+        0.78
+      ],
+      "bench": "Dining_Bench",
+      "diningLight": "Light_Dining",
+      "testedSeatToScreenRays": 225,
+      "testedCirculationRays": 36
+    },
+    "waterHeater": {
+      "modelType": "instantaneous",
+      "location": "dry side, above vanity",
+      "splashCoveredConnection": "Socket_WaterHeater",
+      "connectionIsSchematic": true
+    }
+  },
+  "nodes": {
+    "architecture": [
+      "Building_Walls",
+      "Building_Slab",
+      "Building_Floors",
+      "Interior_Skirting",
+      "Wet_Wall_Tile",
+      "Building_Roof",
+      "Ceiling_Bulkhead_Living",
+      "Ceiling_Bulkhead_Entry",
+      "Door_Entrance",
+      "Door_Bath",
+      "Window_LivingRoom",
+      "Window_Bedroom",
+      "Terrace_Deck",
+      "Porch_Canopy"
+    ],
+    "furnitureAndAppliances": [
+      "Living_Sofa",
+      "Chair_Reading",
+      "Shelf_Living",
+      "Plant_Living",
+      "Dining_Table",
+      "Dining_Bench",
+      "Table_Terrace",
+      "Chair_Terrace_1",
+      "Chair_Terrace_2",
+      "Kitchen_Stove",
+      "Kitchen_Fridge",
+      "Kitchen_Fridge_Door_Main",
+      "Kitchen_Fridge_Door_Freezer",
+      "Washer_Bath",
+      "Washer_Bath_Door",
+      "Light_LivingRoom",
+      "Light_Dining",
+      "Light_Bedroom2",
+      "Curtain_LivingRoom",
+      "Curtain_Bedroom",
+      "Curtain_Bedroom2",
+      "AC_LivingRoom"
+    ],
+    "landscape": [
+      "Site_Base",
+      "Site_Planting",
+      "RainGarden",
+      "Garden_Bed_1",
+      "Garden_Bed_2",
+      "Garden_Detail",
+      "Garden_RainGauge",
+      "Compost_Bin"
+    ],
+    "safety": [
+      "Sensor_Fire_Kitchen",
+      "Alarm_Beacon_Hall",
+      "Bath_NightLight"
+    ],
+    "green": [
+      "SolarPanel_Roof",
+      "SolarConduit_East",
+      "Inverter_East",
+      "Battery_Storage",
+      "Gutter_South",
+      "RainPipe_East",
+      "FirstFlush_East",
+      "Rainwater_Tank",
+      "RainGarden",
+      "Service_Pad",
+      "Garden_Drip",
+      "Garden_Tap"
+    ],
+    "serviceLocators": [
+      "Pipe_Washer_Inlet",
+      "Pipe_Washer_Drain",
+      "Pipe_AC_Condensate",
+      "Duct_KitchenHood",
+      "Panel_Electrical",
+      "Meter_Utility",
+      "Socket_Terrace",
+      "Socket_Garden",
+      "Socket_Bedroom",
+      "Socket_Bedroom2",
+      "Socket_Hall",
+      "Socket_Fridge",
+      "Socket_LivingTV",
+      "Socket_Kitchen",
+      "Socket_Washer",
+      "Switch_Entry",
+      "Switch_Living",
+      "Switch_Bath",
+      "WaterHeater_Bath",
+      "Socket_WaterHeater",
+      "Shower_LinearDrain"
+    ]
+  }
+}
