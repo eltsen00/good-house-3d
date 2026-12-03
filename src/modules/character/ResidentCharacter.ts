@@ -5,7 +5,7 @@ const ACTIONS: readonly CharacterAction[] = ['Idle', 'Walk', 'Wave', 'Fall'];
 const PATROL_X = 2.38;
 const PATROL_NORTH = 0.18;
 const PATROL_SOUTH = 1.48;
-const WALK_METRES_PER_SECOND = 1;
+const WALK_METRES_PER_SECOND = 0.94;
 const FADE_SECONDS = 0.2;
 
 interface ResidentAsset {
@@ -49,9 +49,10 @@ export class ResidentCharacter implements FeatureModule {
 
   init(_scene: THREE.Scene, rootModel: THREE.Object3D): void {
     if (this.disposed) throw new Error('Load a fresh resident asset after disposal');
+    this.model.userData.collidable = false;
     this.model.traverse(object => {
       if (object instanceof THREE.SkinnedMesh) {
-        object.castShadow = true;
+        object.castShadow = object.name === 'Body';
         object.receiveShadow = true;
       }
     });
