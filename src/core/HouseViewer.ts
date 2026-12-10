@@ -10,6 +10,7 @@ import type { LoadedModel, ModelFormat } from './assets/ModelLoader';
 import { WhiteboxAppearance } from './assets/WhiteboxAppearance';
 import { CameraRig, DEFAULT_CAMERA_PRESETS } from './camera/CameraRig';
 import type { CameraPose, CameraPresets } from './camera/CameraRig';
+import type { DaylightState } from './daylight';
 import { WalkController } from './navigation/WalkController';
 import { WALK_DIMENSIONS } from './navigation/WalkCollisionWorld';
 import { installCanvasInputPolicy } from './CanvasInputPolicy';
@@ -73,6 +74,7 @@ export class HouseViewer {
   private readonly floorMaterial = new MeshStandardMaterial({ color: 0x223448, roughness: 0.95 });
   private readonly grid = new GridHelper(30, 30, 0x5e8396, 0x344b5e);
   private readonly sun = new DirectionalLight(0xffebd2, 3);
+  private readonly hemisphere = new HemisphereLight(0xcdeaff, 0x596054, 2);
   private model: LoadedModel | null = null;
   private requestVersion = 0;
   private loadAbort: AbortController | null = null;
@@ -116,7 +118,8 @@ export class HouseViewer {
     floor.receiveShadow = true;
     this.grid.position.y = 0.005;
     this.grid.visible = options.debug === true;
-    const hemisphere = new HemisphereLight(0xcdeaff, 0x596054, 2);
+    this.hemisphere.name = 'Core_Hemisphere';
+    this.sun.name = 'Core_Sun';
     this.sun.position.set(8, 12, 6);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
@@ -128,7 +131,7 @@ export class HouseViewer {
     this.sun.shadow.camera.near = 0.5;
     this.sun.shadow.camera.far = 60;
     this.sun.shadow.normalBias = 0.025;
-    this.environment.add(floor, this.grid, hemisphere, this.sun, this.sun.target);
+    this.environment.add(floor, this.grid, this.hemisphere, this.sun, this.sun.target);
     this.scene.add(this.environment, this.emptyRoot);
     this.removeInputPolicy = installCanvasInputPolicy(this.canvas);
     this.rig = new CameraRig(this.camera, this.canvas);
@@ -400,6 +403,29 @@ export class HouseViewer {
     this.fitLighting();
   }
 
+  /**
+   * Apply the daylight look driven by the Pinia store (`state.comfort.sunHour`).
+   * Exposed as a narrow facade so feature modules never touch renderer internals.
+   */
+  setDaylight(state: DaylightState): void {
+    this.assertAlive();
+    if (!Number.isFinite(state.direction.x) || !Number.isFinite(state.direction.y) || !Number.isFinite(state.direction.z)) {
+      return;
+    }
+    this.sunDirection.set(state.direction.x, state.direction.y, state.direction.z);
+    if (this.sunDirection.lengthSq() < 1e-8) this.sunDirection.set(0.2, 1, 0.4);
+    this.sunDirection.normalize();
+    this.sun.color.setStyle(state.sunColor);
+    this.sun.intensity = Math.max(0, state.sunIntensity);
+    this.sun.castShadow = this.sun.intensity > 0.05;
+    this.hemisphere.color.setStyle(state.hemisphereSky);
+    this.hemisphere.groundColor.setStyle(state.hemisphereGround);
+    this.hemisphere.intensity = Math.max(0, state.ambientIntensity);
+    if (this.scene.background instanceof Color) this.scene.background.setStyle(state.background);
+    this.renderer.toneMappingExposure = Math.min(2, Math.max(0.2, state.exposure));
+    this.fitLighting();
+  }
+
   private fitLighting(): void {
     if (this.model) this.modelBounds.setFromObject(this.model.root);
     else this.modelBounds.makeEmpty();
@@ -414,6 +440,10 @@ export class HouseViewer {
     const floor = this.environment.getObjectByName('Core_ReferenceGround');
     if (floor) floor.position.y = groundY - 0.01;
     this.grid.position.y = groundY + 0.005;
+    this.repositionSun();
+  }
+
+  private repositionSun(): void {
     const radius = Math.max(4, this.sceneSize.length() * 0.55);
     this.sun.target.position.copy(this.sceneCenter);
     this.sun.position.copy(this.sceneCenter).addScaledVector(this.sunDirection, radius * 2 + 5);
