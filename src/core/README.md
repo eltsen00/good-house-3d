@@ -188,3 +188,20 @@ viewer.configureNavigation({
 2. C接入后：正式Store选中/视点/重置、HUD及图表联动，完成全组Gate1。
 3. Phase2：真实感天空、进一步阴影优化、24h采光/通风/节能窗对比；本轮没有把这些宣称为完成。
 4. 正式场景性能与跨机无Node分发包，分别需要完整资产和成员C的打包交付，不用测试场FPS代替。
+
+## 7. 正式接线（A 的集成层，2026-12-10）
+
+- `src/core/HouseScene.ts`：组合根。唯一 `new HouseViewer` 的地方，注入 `readState()`、
+  `setSelectedObject()`、`setFps()`，通过可替换的 `SceneComposer`（默认为成员 B 的
+  `mountFurnishedHouse`）装配资产，再注册 `ComfortModule`。房屋已显示但人物/绿色子模块失败时
+  进入 `degraded` 继续渲染，不黑屏。
+- `src/core/daylight.ts`：纯函数，把 C 的太阳几何换算成主光/环境光/天空/曝光参数。
+- `src/core/SceneStatusOverlay.ts`：加载中/降级/失败提示 + 重试 + 漫游开关（WASD），
+  仅用内联样式与 HUD 的 CSS 变量，不新增全局样式。
+- `src/main.ts`：在 `#good-house-canvas-container` 内挂载 `HouseScene`；HouseScene 走动态
+  `import()`，HUD 首屏不被 Three.js 拖慢。这样接线完全落在成员 A 的文件内，不改 App.vue。
+  若 C 更愿意在 App.vue 内以组件方式接入，删除 `mountScene()` 即可。
+- `src/modules/comfort/`：`ComfortModule`（24h 光照 + 开窗气流）。窗扇几何动画等 B 提供铰链
+  信息后再补，见该目录 README。
+- 验证：`npm run build`（含严格类型检查）通过；`node src/core/tests/*.test.mjs` 各自直跑
+  71 项全绿（新增 `comfort.test.mjs` 8 项）。沙箱内无浏览器，帧率与画面仍待本机实测。
