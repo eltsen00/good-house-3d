@@ -53,6 +53,11 @@ function handleSunHourInput(event: Event): void {
           {{ item.label }}
         </button>
       </div>
+      <div class="optics-meta">
+        <span>高度角 {{ store.sunGeometry.altitudeDeg }}°</span>
+        <span>N·L {{ store.sunGeometry.roofCosTheta.toFixed(2) }}</span>
+        <span>{{ store.sunGeometry.irradianceWm2 }} W/m²</span>
+      </div>
     </div>
 
     <div class="hud-section">
@@ -163,6 +168,14 @@ function handleSunHourInput(event: Event): void {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.optics-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  color: var(--hud-text-dim);
+  font-variant-numeric: tabular-nums;
 }
 
 .compare-hint {

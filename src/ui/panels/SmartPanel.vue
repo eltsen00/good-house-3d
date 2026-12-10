@@ -1,4 +1,10 @@
 <script setup lang="ts">
+import { computed } from 'vue';
+import {
+  getColorTempGradientCss,
+  kelvinToLinearRgb,
+  kelvinToSrgb,
+} from '@/store/colorPhysics';
 import { useHouseStore } from '@/store/useHouseStore';
 import {
   CHARACTER_ACTION_LABELS,
@@ -7,6 +13,18 @@ import {
 } from '@/ui/labels';
 
 const store = useHouseStore();
+
+const physicalGradient = getColorTempGradientCss(9);
+
+const lightColorMeta = computed(() => {
+  const srgb = kelvinToSrgb(store.smart.lightColorTemp);
+  const linear = kelvinToLinearRgb(store.smart.lightColorTemp);
+  return {
+    hex: srgb.hex,
+    css: srgb.css,
+    linearText: `(${linear.r.toFixed(2)}, ${linear.g.toFixed(2)}, ${linear.b.toFixed(2)})`,
+  };
+});
 
 function handleColorTempInput(event: Event): void {
   const target = event.target as HTMLInputElement;
@@ -68,13 +86,22 @@ function handleCurtainInput(event: Event): void {
         :class="{ 'is-muted': !store.smart.livingLightOn }"
       >
         <div class="hud-range-meta">
-          <span>
+          <span class="temp-label-with-halo">
+            <span
+              class="temp-halo-dot"
+              :style="{
+                background: lightColorMeta.css,
+                boxShadow: store.smart.livingLightOn
+                  ? `0 0 10px ${lightColorMeta.css}`
+                  : 'none',
+              }"
+            />
             照明色温
             <em v-if="!store.smart.livingLightOn" class="light-off-tip">
               （开灯后生效）
             </em>
           </span>
-          <span>{{ store.smart.lightColorTemp }} K</span>
+          <span>{{ store.smart.lightColorTemp }} K · {{ lightColorMeta.hex }}</span>
         </div>
         <input
           class="hud-range temp-slider"
@@ -83,11 +110,13 @@ function handleCurtainInput(event: Event): void {
           max="6500"
           step="100"
           aria-label="照明色温调节"
+          :style="{ background: physicalGradient }"
           :value="store.smart.lightColorTemp"
           @input="handleColorTempInput"
         />
         <div class="hud-range-meta">
           <span>2700K 暖光</span>
+          <span>线性 {{ lightColorMeta.linearText }}</span>
           <span>6500K 冷光</span>
         </div>
       </div>
@@ -150,8 +179,18 @@ function handleCurtainInput(event: Event): void {
   gap: 8px;
 }
 
-.temp-slider {
-  background: linear-gradient(90deg, #f59e0b 0%, #fef3c7 50%, #93c5fd 100%);
+.temp-label-with-halo {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.temp-halo-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  flex-shrink: 0;
 }
 
 .light-off-tip {

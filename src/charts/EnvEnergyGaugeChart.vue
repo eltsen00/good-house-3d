@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useEChart, type HouseChartOption } from '@/charts/useEChart';
+import { sampleTemperatureColor } from '@/store/colorPhysics';
 import { useHouseStore } from '@/store/useHouseStore';
 
 const store = useHouseStore();
@@ -76,6 +77,8 @@ useEChart(
       };
     }
 
+    const tempColor = sampleTemperatureColor(store.comfort.indoorTemp).hex;
+
     return {
       animationDuration: 260,
       animationDurationUpdate: 160,
@@ -109,7 +112,7 @@ useEChart(
             show: true,
             length: '52%',
             width: 3,
-            itemStyle: { color: '#eaf3ff' },
+            itemStyle: { color: tempColor },
           },
           axisTick: { show: false },
           splitLine: {
@@ -130,7 +133,7 @@ useEChart(
             formatter: '{value} °C',
             fontSize: 13,
             fontWeight: 700,
-            color: '#eaf3ff',
+            color: tempColor,
             offsetCenter: [0, '34%'],
           },
           data: [{ value: store.comfort.indoorTemp, name: '室内实时温度' }],

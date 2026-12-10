@@ -3,6 +3,7 @@ import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch 
 import { useHouseStore } from '@/store/useHouseStore';
 import AlertLocationPopup from '@/ui/AlertLocationPopup.vue';
 import BottomCameraBar from '@/ui/BottomCameraBar.vue';
+import HouseMinimapCanvas from '@/ui/HouseMinimapCanvas.vue';
 import LeftControlDock from '@/ui/LeftControlDock.vue';
 import RightDataDock from '@/ui/RightDataDock.vue';
 import SelectedObjectCard from '@/ui/SelectedObjectCard.vue';
@@ -121,6 +122,8 @@ function toggleRight(): void {
         :collapsed="leftCollapsed"
         @toggle="toggleLeft"
       />
+
+      <HouseMinimapCanvas />
 
       <RightDataDock
         :collapsed="rightCollapsed"

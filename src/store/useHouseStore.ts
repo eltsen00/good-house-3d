@@ -10,6 +10,7 @@ import {
   computeEcoWindowComparison,
   computeHourlyEnergySeries,
   computeOverallScore,
+  computeSunGeometry,
   createDefaultComfortControls,
   createDefaultGreenControls,
   createDefaultSafety,
@@ -23,7 +24,8 @@ import {
   sanitizeSunHour,
   type EcoWindowComparison,
   type HourlyEnergySeries,
-} from './houseSimulation';
+  type SunGeometryState,
+} from './simulationEngine';
 
 let emergencyDispatchTimer: ReturnType<typeof setTimeout> | null = null;
 let prevWindowOpenBeforeScene: boolean | null = null;
@@ -57,6 +59,10 @@ export const useHouseStore = defineStore('house', {
 
     ecoWindowComparison(state): EcoWindowComparison {
       return computeEcoWindowComparison(state);
+    },
+
+    sunGeometry(state): SunGeometryState {
+      return computeSunGeometry(state.comfort.sunHour);
     },
 
     hasActiveAlert(state): boolean {

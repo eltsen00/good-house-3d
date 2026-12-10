@@ -26,6 +26,11 @@ import {
 } from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 import { onBeforeUnmount, onMounted, watch, type Ref } from 'vue';
+import {
+  markChartDirty,
+  registerChartTask,
+  unregisterChartTask,
+} from './useChartScheduler';
 
 use([
   RadarChart,
@@ -50,11 +55,14 @@ export type HouseChartOption = ComposeOption<
   | MarkLineComponentOption
 >;
 
+let nextChartTaskId = 0;
+
 export function useEChart(
   containerRef: Ref<HTMLElement | null>,
   getOption: () => HouseChartOption,
   getReplaceKey?: () => string | boolean,
 ): void {
+  const taskId = `echart-task-${++nextChartTaskId}`;
   let chart: EChartsType | null = null;
   let resizeObserver: ResizeObserver | null = null;
 
@@ -75,6 +83,13 @@ export function useEChart(
     chart = init(el, undefined, { renderer: 'canvas' });
     chart.setOption(getOption(), { notMerge: true });
 
+    registerChartTask(taskId, (replace: boolean) => {
+      if (!chart) {
+        return;
+      }
+      chart.setOption(getOption(), { notMerge: replace });
+    });
+
     if (typeof ResizeObserver !== 'undefined') {
       resizeObserver = new ResizeObserver(() => {
         handleResize();
@@ -87,16 +102,17 @@ export function useEChart(
 
   watch(
     [getOption, (): string | boolean | undefined => getReplaceKey?.()],
-    ([nextOption, nextKey], [, prevKey]) => {
+    ([, nextKey], [, prevKey]) => {
       if (!chart) {
         return;
       }
       const shouldReplace = getReplaceKey !== undefined && nextKey !== prevKey;
-      chart.setOption(nextOption, { notMerge: shouldReplace });
+      markChartDirty(taskId, shouldReplace);
     },
   );
 
   onBeforeUnmount(() => {
+    unregisterChartTask(taskId);
     window.removeEventListener('resize', handleResize);
     if (resizeObserver !== null) {
       resizeObserver.disconnect();
