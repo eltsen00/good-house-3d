@@ -29,7 +29,6 @@ export class ResidentCharacter implements FeatureModule {
   private readonly clips = new Map<CharacterAction, THREE.AnimationClip>();
   private readonly actions = new Map<CharacterAction, THREE.AnimationAction>();
   private readonly skin = new Set<THREE.MeshStandardMaterial>();
-  private requestedAction: CharacterAction = 'Idle';
   private playingAction: THREE.AnimationAction | null = null;
   private patrolDistance = 0;
   private active = false;
@@ -51,12 +50,6 @@ export class ResidentCharacter implements FeatureModule {
       this.clips.set(name, clip);
     }
   }
-
-  private readonly onFinished = ({ action }: { action: THREE.AnimationAction }) => {
-    if (this.requestedAction === 'Wave' && action === this.playingAction) {
-      this.play('Idle');
-    }
-  };
 
   init(_scene: THREE.Scene, rootModel: THREE.Object3D): void {
     if (this.disposed) throw new Error('Load a fresh resident asset after disposal');
@@ -88,7 +81,6 @@ export class ResidentCharacter implements FeatureModule {
       }
       this.actions.set(name, action);
     }
-    this.mixer.addEventListener('finished', this.onFinished);
     this.active = true;
     this.reset();
   }
@@ -100,10 +92,7 @@ export class ResidentCharacter implements FeatureModule {
     const day = daylightAt(state.comfort.sunHour);
     const bounce = THREE.MathUtils.lerp(state.smart.livingLightOn ? .15 : .01, .04, day);
     for (const mat of this.skin) mat.emissiveIntensity = bounce;
-    if (currentAction !== this.requestedAction) {
-      this.requestedAction = currentAction;
-      this.play(currentAction);
-    }
+    this.play(currentAction);
 
     if (currentAction === 'Fall') {
       // Aim down the longer half of the aisle, away from the raised edge of the rug.
@@ -114,12 +103,18 @@ export class ResidentCharacter implements FeatureModule {
     } else if (currentAction === 'Walk' && patrolEnabled) {
       this.patrolDistance = (this.patrolDistance + WALK_METRES_PER_SECOND * deltaSeconds) % LAP;
       this.followAisle(deltaSeconds);
-    } else if (this.playingAction === this.actions.get('Wave')) {
+    } else if (currentAction === 'Wave') {
       // Greet towards the living-room viewing position.
       this.face(this.greetingHeading(), deltaSeconds);
     }
 
     this.mixer.update(deltaSeconds);
+    // clampWhenFinished pauses the one-shot at its final frame. Only consume
+    // the active greeting, leaving a fall or other replacement action intact.
+    if (currentAction === 'Wave' && this.playingAction?.paused && state.character.currentAction === 'Wave') {
+      state.character.currentAction = 'Idle';
+      this.play('Idle');
+    }
   }
 
   private greetingHeading(): number {
@@ -129,7 +124,6 @@ export class ResidentCharacter implements FeatureModule {
   reset(): void {
     this.mixer.stopAllAction();
     this.playingAction = null;
-    this.requestedAction = 'Idle';
     this.patrolDistance = 0;
     for (const mat of this.skin) mat.emissiveIntensity = .04;
     this.model.position.set(PATROL_EAST, 0.054, PATROL_NORTH);
@@ -144,7 +138,6 @@ export class ResidentCharacter implements FeatureModule {
     if (this.disposed) return;
     this.disposed = true;
     this.active = false;
-    this.mixer.removeEventListener('finished', this.onFinished);
     this.mixer.stopAllAction();
     this.mixer.uncacheRoot(this.model);
     this.actions.clear();
