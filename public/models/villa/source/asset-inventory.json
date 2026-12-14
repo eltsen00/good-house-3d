@@ -1,0 +1,332 @@
+{
+  "model": "../villa.glb",
+  "revision": "VILLA-REF-06",
+  "coordinateSystem": {
+    "units": "m",
+    "east": "+X",
+    "up": "+Y",
+    "south": "+Z",
+    "interiorFloorY": 0.054
+  },
+  "plan": {
+    "typology": "Three-storey six-bedroom contemporary villa with double garage and roof terrace",
+    "envelopeMetres": [
+      14.7,
+      11.8
+    ],
+    "siteMetres": [
+      38.0,
+      32.0
+    ],
+    "levelMetres": [
+      0.0,
+      3.6,
+      6.9,
+      10.2
+    ],
+    "bedrooms": [
+      "Bedroom_1F_Senior",
+      "Bedroom_2F_A",
+      "Bedroom_2F_B",
+      "Bedroom_2F_C",
+      "Bedroom_3F_Master",
+      "Bedroom_3F_Guest"
+    ],
+    "garageBays": 2,
+    "finishedFloorsMetres": [
+      0.054,
+      3.654,
+      6.954,
+      10.2
+    ],
+    "bathrooms": [
+      "Room_Bath_Senior",
+      "Room_Bath_West",
+      "Room_Bath_East",
+      "Room_Bath_Main"
+    ]
+  },
+  "stats": {
+    "bytes": 13440852,
+    "triangles": 1017042,
+    "materials": 58,
+    "primitives": 594,
+    "nodes": 301,
+    "embeddedImages": 15,
+    "maxTexturePx": 1024,
+    "compression": "Draco"
+  },
+  "features": {
+    "villaStructure": {
+      "revision": "VILLA-REF-05",
+      "nodes": [
+        "House",
+        "Floor_01",
+        "Floor_02",
+        "Floor_03",
+        "Roof_Terrace",
+        "Garage_Main",
+        "Stair_Main"
+      ]
+    },
+    "solar": {
+      "arrayNode": "SolarPanel_Roof",
+      "combinerNode": "PV_Combiner",
+      "tiltDeg": 22,
+      "azimuthDeg": 180,
+      "panelCount": 10,
+      "capacityKwpDc": 4.2
+    },
+    "treeLod": {
+      "groups": { "Site_Tree_Canopies": 11, "Garden_Screen_Trees": 6 },
+      "sourceAttribute": "_crown",
+      "exportAttribute": "_CROWN",
+      "exportNotes": "Enable custom attributes. Each vertex stores 8 * tree index + class. Classes 0–2 are branches and 3–5 are leaf samples.",
+      "trianglesPerTree": { "near": 25492, "medium": 13522, "far": 7138 },
+      "transitionMetres": [10, 28],
+      "hysteresisMetres": 1,
+      "shadowLevel": "far"
+    },
+    "normalMappedMaterials": [
+      "Oak Plank Flooring",
+      "Deep Teal Upholstery",
+      "Sage Upholstery",
+      "Ivory Linen",
+      "Warm Ceramic Tile"
+    ],
+    "rainwater": {
+      "collectorNodes": [
+        "Gutter_South",
+        "RainPipe_East",
+        "FirstFlush_East",
+        "Rainwater_Tank_Inlet",
+        "Rainwater_Tank",
+        "Garden_Drip",
+        "RainGarden"
+      ],
+      "tankCapacityLitres": 420,
+      "usableCapacityLitres": 400,
+      "demo": {
+        "initialWaterLitres": 315.0,
+        "demoCollectionLitresPerMinute": 255.5,
+        "designLitresPerMinute": 0.5
+      }
+    },
+    "bedrooms": {
+      "Bedroom_1F_Senior": {
+        "theme": "senior",
+        "preview": "previews/bedroom-senior.jpg"
+      },
+      "Bedroom_2F_A": {
+        "theme": "studio",
+        "preview": "previews/bedroom-studio.jpg"
+      },
+      "Bedroom_2F_B": {
+        "theme": "music",
+        "preview": "previews/bedroom-music.jpg"
+      },
+      "Bedroom_2F_C": {
+        "theme": "library",
+        "preview": "previews/bedroom-library.jpg"
+      },
+      "Bedroom_3F_Master": {
+        "theme": "master",
+        "preview": "previews/bedroom-master.jpg"
+      },
+      "Bedroom_3F_Guest": {
+        "theme": "guest",
+        "preview": "previews/bedroom-guest.jpg"
+      }
+    },
+    "stairs": {
+      "treads": [
+        20,
+        18,
+        18
+      ],
+      "walkSurfaces": [
+        "WalkPad_0",
+        "WalkPad_1",
+        "WalkPad_2",
+        "WalkRamp_0_-1",
+        "WalkRamp_0_1",
+        "WalkRamp_1_-1",
+        "WalkRamp_1_1",
+        "WalkRamp_2_-1",
+        "WalkRamp_2_1"
+      ]
+    },
+    "navigation": {
+      "source": "bake_collision.py",
+      "hiddenObstacleMesh": "WalkObstacles",
+      "obstacleTriangles": 17744,
+      "retainedTriangles": 12064,
+      "runtimeNondegenerateTriangles": 29736
+    },
+    "interiorLighting": {
+      "distanceField": "/textures/villa/villa-distance.bin",
+      "compressedBytes": 4678788,
+      "compression": "gzip",
+      "dimensionsXYZ": [
+        384,
+        256,
+        320
+      ],
+      "samplesPerMetre": 24,
+      "format": "R8_UNORM",
+      "source": "bake_interior.py",
+      "modelSHA256": "325c16401ea1ca73bec58d1bccc9f92292f93292e5fed8eaab28846b274d2ff6"
+    }
+  },
+  "nodes": {
+    "architecture": [
+      "House",
+      "Floor_01",
+      "Floor_02",
+      "Floor_03",
+      "Roof_Terrace",
+      "Stair_Main",
+      "Balcony_2F_West_Floor",
+      "Balcony_2F_East_Floor",
+      "Balcony_3F_Floor",
+      "Terrace_03_Deck",
+      "Roof_Terrace_Deck",
+      "Stair_Pavilion",
+      "Stair_Rail_Main",
+      "Door_SkyLounge",
+      "Roof_Terrace_Pergola",
+      "Window_SkyLounge_East",
+      "Door_Balcony_Bedroom_2F_West",
+      "Door_Balcony_FamilyRoom",
+      "Door_Balcony_MasterSuite",
+      "Door_Bath_East",
+      "Door_Bath_Main",
+      "Door_Bath_Senior",
+      "Door_Bath_West",
+      "Door_Garage_Internal",
+      "Door_Senior_Suite"
+    ],
+    "rooms": [
+      "Room_Entry",
+      "Room_Living",
+      "Room_Dining",
+      "Room_Kitchen",
+      "Room_Family",
+      "Room_MultiFunction",
+      "Bedroom_1F_Senior",
+      "Bedroom_2F_A",
+      "Bedroom_2F_B",
+      "Bedroom_2F_C",
+      "Bedroom_3F_Master",
+      "Bedroom_3F_Guest"
+    ],
+    "garage": [
+      "Garage_Main",
+      "Garage_Car_01",
+      "Driveway_Car_02",
+      "EV_Charger_Garage",
+      "Garage_ToolCabinet",
+      "Garage_BikeRack"
+    ],
+    "furniture": [
+      "Living_Sofa_Main_1",
+      "Living_MediaConsole",
+      "Dining_Table_Top",
+      "Kitchen_Island",
+      "Kitchen_Fridge",
+      "Kitchen_Stove"
+    ],
+    "landscape": [
+      "Site_Ground",
+      "Driveway_Main",
+      "Raised_Garden_Lawn",
+      "Courtyard_Lounge",
+      "Terrace_Dining_Deck",
+      "Site_Tree_Canopies",
+      "Garden_Screen_Trees",
+      "Planting_Floor_03",
+      "Planting_Roof_Terrace"
+    ],
+    "safety": [
+      "Sensor_Fire_Kitchen",
+      "Sensor_Door_Entry",
+      "Alarm_Beacon_Hall"
+    ],
+    "green": [
+      "SolarPanel_Roof",
+      "PV_Combiner",
+      "SolarConduit_East",
+      "Inverter_East",
+      "Battery_Storage",
+      "Gutter_South",
+      "RainPipe_East",
+      "FirstFlush_East",
+      "Rainwater_Tank",
+      "Garden_Drip",
+      "RainGarden",
+      "Garden_Bed_1",
+      "Garden_Bed_2",
+      "Garden_Tap",
+      "Rainwater_Level",
+      "RainGarden_Pool",
+      "Rainwater_Overflow_Outlet",
+      "Irrigation",
+      "Garden_Trellis",
+      "Garden_Rain_Planting",
+      "PV_Supports",
+      "Energy_Cabinet_Trim",
+      "Battery_Link"
+    ],
+    "wetRooms": [
+      "Room_Bath_Senior",
+      "Room_Bath_West",
+      "Room_Bath_East",
+      "Room_Bath_Main",
+      "Room_Laundry",
+      "Washer_Bath"
+    ]
+  },
+  "validation": {
+    "formalPageModel": "/models/villa/villa.glb",
+    "oldHouseRequested": false,
+    "rootNode": "House",
+    "draco": true,
+    "previewAssets": [
+      "previews/villa-hero.jpg",
+      "previews/villa-arrival.jpg",
+      "previews/villa-roof-terrace.jpg",
+      "previews/bedroom-senior.jpg",
+      "previews/bedroom-studio.jpg",
+      "previews/bedroom-music.jpg",
+      "previews/bedroom-library.jpg",
+      "previews/bedroom-master.jpg",
+      "previews/bedroom-guest.jpg",
+      "previews/green-rainwater.png",
+      "previews/green-harvest.png",
+      "previews/green-energy.png",
+      "previews/green-solar.png",
+      "previews/villa-level-1.jpg",
+      "previews/villa-level-2.jpg",
+      "previews/villa-level-3.jpg",
+      "previews/villa-level-4.jpg",
+      "previews/villa-kitchen.jpg",
+      "previews/villa-living.jpg",
+      "previews/villa-bathroom.jpg",
+      "previews/light-living-day.png",
+      "previews/light-living-home.png",
+      "previews/light-kitchen-home.png",
+      "previews/light-bedroom-home.png",
+      "previews/light-bedroom-sleep.png",
+      "previews/light-third.png",
+      "previews/light-bath.png"
+    ],
+    "sourceAssets": [
+      "villa.blend",
+      "floor-plan.dxf",
+      "floor-plan.pdf",
+      "bake_interior.py",
+      "bake_collision.py"
+    ],
+    "planStatus": "PDF and DXF sections from VILLA-REF-05, including the roof. Schematic review only."
+  }
+}

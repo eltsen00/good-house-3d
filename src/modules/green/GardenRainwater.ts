@@ -2,6 +2,7 @@
 import type { FeatureModule, HouseState } from '../../types/houseState';
 import { FlowParticles, locate, makeFlowRoute } from './FlowParticles';
 import type { FlowRoute } from './FlowParticles';
+import { RainShower } from './RainShower';
 
 type Point = readonly [number, number, number];
 const DEMO_COLLECTION_LITRES_PER_MINUTE = 3;
@@ -13,6 +14,7 @@ interface GardenDripData {
   designLitresPerMinute: number;
   capacityLitres: number;
   initialWaterLitres: number;
+  demoCollectionLitresPerMinute: number;
 }
 
 function readGardenData(data: Record<string, unknown>): GardenDripData {
@@ -21,19 +23,21 @@ function readGardenData(data: Record<string, unknown>): GardenDripData {
     && value.every(point => Array.isArray(point) && point.length === 3
       && point.every(component => typeof component === 'number' && Number.isFinite(component)));
   const { headerWaypoints, bedWaypoints, overflowWaypoints, designLitresPerMinute,
-    capacityLitres, initialWaterLitres } = data;
+    capacityLitres, initialWaterLitres, demoCollectionLitresPerMinute = DEMO_COLLECTION_LITRES_PER_MINUTE } = data;
 
   if (!isPolyline(headerWaypoints) || !isPolyline(overflowWaypoints)
     || !Array.isArray(bedWaypoints) || bedWaypoints.length !== 2 || !bedWaypoints.every(isPolyline)
     || typeof designLitresPerMinute !== 'number' || !Number.isFinite(designLitresPerMinute) || designLitresPerMinute <= 0
     || typeof capacityLitres !== 'number' || !Number.isFinite(capacityLitres) || capacityLitres <= 0
     || typeof initialWaterLitres !== 'number' || !Number.isFinite(initialWaterLitres)
-    || initialWaterLitres < 0 || initialWaterLitres > capacityLitres) {
+    || initialWaterLitres < 0 || initialWaterLitres > capacityLitres
+    || typeof demoCollectionLitresPerMinute !== 'number' || !Number.isFinite(demoCollectionLitresPerMinute)
+    || demoCollectionLitresPerMinute < 0) {
     throw new Error('Garden_Drip has invalid rainwater path or tank metadata.');
   }
 
   return { headerWaypoints, bedWaypoints, overflowWaypoints, designLitresPerMinute,
-    capacityLitres, initialWaterLitres };
+    capacityLitres, initialWaterLitres, demoCollectionLitresPerMinute };
 }
 
 function makeCollectionRoute(root: THREE.Object3D): FlowRoute {
@@ -47,19 +51,20 @@ function makeCollectionRoute(root: THREE.Object3D): FlowRoute {
 
   // Trace the open gutter channel and keep the particles just outside the opaque pipes.
   return makeFlowRoute([
-    new THREE.Vector3(gutter.x - 10.72, gutter.y + 0.145, gutter.z),
-    outlet.clone().add(new THREE.Vector3(0, 0.13, 0)),
+    new THREE.Vector3(gutter.x - 3.44, gutter.y + 0.101, gutter.z),
+    outlet.clone().add(new THREE.Vector3(0, 0.1, 0)),
     outlet.clone().add(new THREE.Vector3(0.085, 0, 0)),
     outlet.clone().add(new THREE.Vector3(0.085, -0.066, 0)),
-    new THREE.Vector3(wall.x + 0.06, wall.y + 0.057, wall.z + 0.25),
-    wall.add(new THREE.Vector3(0.06, 0.024, 0)),
-    end.add(new THREE.Vector3(0.06, 0.024, 0)),
-    filter.clone().add(new THREE.Vector3(0.065, 0.25, 0)),
-    filter.add(new THREE.Vector3(0.12, 0.02, 0)),
+    wall.add(new THREE.Vector3(0.06, 0.024, 0.064)),
+    end.add(new THREE.Vector3(0.06, 0.024, 0.064)),
+    filter.add(new THREE.Vector3(0.08, 0.02, 0)),
+    new THREE.Vector3(tee.x + 0.08, 3.01, tee.z),
+    new THREE.Vector3(tee.x + 0.15, 2.85, tee.z),
+    new THREE.Vector3(tee.x + 0.13, 2.39, tee.z),
     tee.clone().add(new THREE.Vector3(0.075, 0, 0)),
-    tee.add(new THREE.Vector3(0.075, -0.13, 0)),
     new THREE.Vector3(tank.x - 0.35, tank.y + 0.09, tank.z + 0.02),
-    tank.add(new THREE.Vector3(0.015, 0.065, 0)),
+    tank.clone().add(new THREE.Vector3(0.015, 0.12, 0)),
+    tank.add(new THREE.Vector3(0.08, -0.12, 0)),
   ], 55);
 }
 
@@ -72,10 +77,17 @@ export class GardenRainwater implements FeatureModule {
   private collection?: FlowRoute;
   private irrigation: FlowRoute[] = [];
   private overflow?: FlowRoute;
+  private shower?: RainShower;
+  private level?: THREE.Object3D;
+  private pool?: THREE.Object3D;
+  private pooledLitres = 0;
+  private wasActive = false;
   private remainingLitres = 0;
   private savedLitres = 0;
   private rainfallLitresPerMinute = DEMO_COLLECTION_LITRES_PER_MINUTE;
   private elapsedSeconds = 0;
+
+  constructor(private readonly onStart?: () => void) {}
 
   init(_scene: THREE.Scene, rootModel: THREE.Object3D): void {
     this.dispose();
@@ -99,7 +111,10 @@ export class GardenRainwater implements FeatureModule {
     this.irrigation = irrigation;
     this.overflow = overflow;
     this.model = model;
-    this.remainingLitres = model.initialWaterLitres;
+    this.level = rootModel.getObjectByName('Rainwater_Level');
+    this.pool = rootModel.getObjectByName('RainGarden_Pool');
+    this.shower = new RainShower(rootModel);
+    this.reset();
   }
 
   /** Net simulated inflow after first flush and filtration, while the demo is active. */
@@ -111,16 +126,22 @@ export class GardenRainwater implements FeatureModule {
     const { model, particles, collection, overflow } = this;
     if (!model || !particles || !collection || !overflow || !Number.isFinite(deltaSeconds) || deltaSeconds <= 0) return;
     this.state = state;
-    this.elapsedSeconds += deltaSeconds;
-
     const minutes = deltaSeconds / 60;
     const active = state.green.rainwaterRecycleActive;
+    if (active && !this.wasActive && state.activeTab === 'green') this.onStart?.();
+    this.wasActive = active;
+    if (active) this.elapsedSeconds += deltaSeconds;
     const collected = active ? this.rainfallLitresPerMinute * minutes : 0;
     const available = this.remainingLitres + collected;
     const requested = active ? model.designLitresPerMinute * minutes : 0;
     const delivered = Math.min(available, requested);
     const afterIrrigation = available - delivered;
     this.remainingLitres = Math.min(afterIrrigation, model.capacityLitres);
+    const spilled = afterIrrigation - this.remainingLitres;
+    // Retain a shallow pool during overflow. Infiltration never counts as irrigation.
+    this.pooledLitres = THREE.MathUtils.clamp(this.pooledLitres + spilled - 0.4 * deltaSeconds, 0, 18);
+    this.syncWater();
+    this.shower?.render(this.elapsedSeconds, collected > 0, spilled > 0);
     this.savedLitres += delivered;
     const displayLitres = Math.round(this.savedLitres * 100) / 100;
     if (state.green.waterSavedLiters !== displayLitres) state.green.waterSavedLiters = displayLitres;
@@ -130,13 +151,29 @@ export class GardenRainwater implements FeatureModule {
     if (delivered > 0) {
       for (const route of this.irrigation) particles.add(route, this.elapsedSeconds * 0.63, 0.93);
     }
-    if (afterIrrigation > model.capacityLitres) particles.add(overflow, this.elapsedSeconds * 1.05, 0.99);
+    if (spilled > 0) particles.add(overflow, this.elapsedSeconds * 1.05, 0.99);
     particles.end();
+  }
+
+  private syncWater(): void {
+    if (this.level && this.model) {
+      this.level.visible = this.remainingLitres > 0;
+      this.level.scale.y = Math.max(0.001, this.remainingLitres / this.model.capacityLitres);
+    }
+    if (this.pool) {
+      const extent = Math.sqrt(this.pooledLitres / 18);
+      this.pool.visible = extent > 0;
+      this.pool.scale.x = this.pool.scale.z = Math.max(0.001, extent);
+    }
   }
 
   reset(): void {
     this.remainingLitres = this.model?.initialWaterLitres ?? 0;
-    this.rainfallLitresPerMinute = DEMO_COLLECTION_LITRES_PER_MINUTE;
+    this.rainfallLitresPerMinute = this.model?.demoCollectionLitresPerMinute ?? DEMO_COLLECTION_LITRES_PER_MINUTE;
+    this.pooledLitres = 0;
+    this.wasActive = false;
+    this.syncWater();
+    this.shower?.render(0, false);
     this.elapsedSeconds = 0;
     this.savedLitres = 0;
     if (this.state) this.state.green.waterSavedLiters = 0;
@@ -144,6 +181,17 @@ export class GardenRainwater implements FeatureModule {
   }
 
   dispose(): void {
+    this.shower?.dispose();
+    this.shower = undefined;
+    if (this.level) {
+      this.level.visible = true;
+      this.level.scale.y = 1;
+    }
+    if (this.pool) {
+      this.pool.visible = true;
+      this.pool.scale.x = this.pool.scale.z = 1;
+    }
+    this.level = this.pool = undefined;
     this.particles?.dispose();
     this.model = undefined;
     this.state = undefined;
