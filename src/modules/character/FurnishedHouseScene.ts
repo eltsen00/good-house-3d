@@ -3,12 +3,15 @@ import { Mesh, Object3D } from 'three';
 import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
 import type { HouseViewer } from '../../core/HouseViewer';
 import { ModelLoader } from '../../core/assets/ModelLoader';
+import type { LoadedModel } from '../../core/assets/ModelLoader';
 import type { CameraPresets } from '../../core/camera/CameraRig';
 import { useHouseStore } from '../../store/useHouseStore';
 import { GardenRainwater } from '../green/GardenRainwater';
 import { SolarPowerFlow } from '../green/SolarPowerFlow';
 import { ResidentCharacter } from './ResidentCharacter';
 import { VillaDaylight } from './VillaDaylight';
+import { loadVillaFurniture, VillaFurniture } from './VillaFurniture';
+import type { LoadedFurniturePlacement } from './VillaFurniture';
 import { VillaPerformance } from './VillaPerformance';
 import { BedroomLighting } from './BedroomLighting';
 import { InteriorShading, loadInteriorField } from './InteriorShading';
@@ -27,6 +30,8 @@ const RAIN_GARDEN_VIEW: CameraPresets['overview'] = {
 
 const SHADOW_CASTERS = [
   'Site_Tree_Canopies',
+  'PV_Modules',
+  'PV_Supports',
   'Roof_Terrace_Pergola',
   'Roof_Stair_Canopy',
   'Roof_Terrace_Deck',
@@ -102,17 +107,29 @@ export async function mountFurnishedHouse(viewer: HouseViewer, signal: AbortSign
   viewer.registerModule(new BedroomLighting(viewer.camera));
 
   const loader = new ModelLoader();
+  let residentModel: LoadedModel | undefined;
+  let interiorField: Awaited<ReturnType<typeof loadInteriorField>> | undefined;
+  let furniture: LoadedFurniturePlacement[] = [];
   try {
-    const asset = await loader.loadUrl(`${baseUrl}models/character/resident.glb`, signal);
-    try {
-      signal.throwIfAborted();
-      const field = await loadInteriorField(baseUrl, signal);
-      viewer.registerModule(new InteriorShading(field, asset.root));
-      viewer.registerModule(new ResidentCharacter(asset, PRESETS.living.position));
-    } catch (error) {
-      asset.dispose();
-      throw error;
+    residentModel = await loader.loadUrl(`${baseUrl}models/character/resident.glb`, signal);
+    signal.throwIfAborted();
+    interiorField = await loadInteriorField(baseUrl, signal);
+    signal.throwIfAborted();
+    furniture = await loadVillaFurniture(loader, baseUrl, signal);
+    signal.throwIfAborted();
+    if (furniture.length) {
+      viewer.registerModule(new VillaFurniture(furniture));
+      furniture = [];
     }
+    viewer.registerModule(new InteriorShading(interiorField, residentModel.root));
+    interiorField = undefined;
+    viewer.registerModule(new ResidentCharacter(residentModel, PRESETS.living.position));
+    residentModel = undefined;
+  } catch (error) {
+    for (const item of furniture) item.model.dispose();
+    interiorField?.dispose();
+    residentModel?.dispose();
+    throw error;
   } finally {
     loader.dispose();
   }

@@ -1,8 +1,30 @@
 import {
   BufferAttribute, BufferGeometry, DynamicDrawUsage, LineBasicMaterial, LineSegments,
-  Mesh, MeshBasicMaterial, RingGeometry,
+  Mesh, MeshBasicMaterial, Raycaster, RingGeometry,
 } from 'three';
-import type { Object3D } from 'three';
+import type { Intersection, Object3D } from 'three';
+
+const RAIN_TOP = 14;
+const ROOF_STOP = 10.4;
+
+// Sample the actual module faces once per streak. Gaps between modules
+// remain open, and a roof without an array uses the original stopping height.
+function roofHeightSampler(root: Object3D): (x: number, z: number) => number {
+  const panels = root.getObjectByName('PV_Modules');
+  if (!panels) return () => ROOF_STOP;
+  panels.updateWorldMatrix(true, true);
+  const ray = new Raycaster();
+  ray.ray.direction.set(0, -1, 0).transformDirection(root.matrixWorld);
+  const hits: Intersection[] = [];
+  return (x, z) => {
+    ray.ray.origin.set(x, RAIN_TOP, z).applyMatrix4(root.matrixWorld);
+    hits.length = 0;
+    ray.intersectObject(panels, true, hits);
+    const hit = hits[0];
+    // Leave a centimetre above the glass for the raised cell grid.
+    return hit ? Math.max(ROOF_STOP, root.worldToLocal(hit.point).y + 0.01) : ROOF_STOP;
+  };
+}
 
 /** Outdoor rain in villa coordinates. Each streak stops at the roof or garden below it. */
 export class RainShower {
@@ -19,12 +41,13 @@ export class RainShower {
   );
 
   constructor(root: Object3D) {
+    const roofHeight = roofHeightSampler(root);
     // Keep the stair enclosure, pergola, balcony and interior free of streaks.
     for (let i = 0; i < 1900; i++) {
       const roof = i < 1240;
       const x = roof ? -7.1 + Math.random() * 10.4 : 7.9 + Math.random() * 3.5;
       const z = roof ? 0.4 + Math.random() * 5.73 : -1.6 + Math.random() * 7.25;
-      const floor = roof ? 10.4 : x < 9.34 && z < 0.72 ? 1.64
+      const floor = roof ? roofHeight(x, z) : x < 9.34 && z < 0.72 ? 1.64
         : x < 8.78 && z > 4.1 ? 1.96 : 0.15;
       this.drops.push(x, z, floor, Math.random(), 5.2 + Math.random() * 3.1);
     }
@@ -60,10 +83,11 @@ export class RainShower {
       const z = this.drops[i + 1]!;
       const floor = this.drops[i + 2]!;
       const speed = this.drops[i + 4]!;
-      const height = 14 - floor;
-      const y = 14 - (this.drops[i + 3]! * height + seconds * speed) % height;
+      const height = RAIN_TOP - floor;
+      const y = RAIN_TOP - (this.drops[i + 3]! * height + seconds * speed) % height;
       this.positions.setXYZ(j, x, y, z);
-      this.positions.setXYZ(j + 1, x + 0.009, y + speed * 0.019, z);
+      // Keep both endpoints in the same vertical column at panel edges.
+      this.positions.setXYZ(j + 1, floor >= ROOF_STOP ? x : x + 0.009, y + speed * 0.019, z);
     }
     this.positions.needsUpdate = true;
   }

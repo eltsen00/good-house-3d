@@ -1,6 +1,6 @@
 {
   "model": "../villa.glb",
-  "revision": "VILLA-REF-05",
+  "revision": "VILLA-REF-06",
   "coordinateSystem": {
     "units": "m",
     "east": "+X",
@@ -47,12 +47,12 @@
     ]
   },
   "stats": {
-    "bytes": 12718764,
-    "triangles": 1015964,
+    "bytes": 13440852,
+    "triangles": 1017042,
     "materials": 58,
-    "primitives": 595,
-    "nodes": 300,
-    "embeddedImages": 12,
+    "primitives": 594,
+    "nodes": 301,
+    "embeddedImages": 15,
     "maxTexturePx": 1024,
     "compression": "Draco"
   },
@@ -71,9 +71,29 @@
     },
     "solar": {
       "arrayNode": "SolarPanel_Roof",
+      "combinerNode": "PV_Combiner",
+      "tiltDeg": 22,
+      "azimuthDeg": 180,
       "panelCount": 10,
       "capacityKwpDc": 4.2
     },
+    "treeLod": {
+      "groups": { "Site_Tree_Canopies": 11, "Garden_Screen_Trees": 6 },
+      "sourceAttribute": "_crown",
+      "exportAttribute": "_CROWN",
+      "exportNotes": "Enable custom attributes. Each vertex stores 8 * tree index + class. Classes 0–2 are branches and 3–5 are leaf samples.",
+      "trianglesPerTree": { "near": 25492, "medium": 13522, "far": 7138 },
+      "transitionMetres": [10, 28],
+      "hysteresisMetres": 1,
+      "shadowLevel": "far"
+    },
+    "normalMappedMaterials": [
+      "Oak Plank Flooring",
+      "Deep Teal Upholstery",
+      "Sage Upholstery",
+      "Ivory Linen",
+      "Warm Ceramic Tile"
+    ],
     "rainwater": {
       "collectorNodes": [
         "Gutter_South",
@@ -139,9 +159,9 @@
     "navigation": {
       "source": "bake_collision.py",
       "hiddenObstacleMesh": "WalkObstacles",
-      "obstacleTriangles": 17590,
+      "obstacleTriangles": 17744,
       "retainedTriangles": 12064,
-      "runtimeNondegenerateTriangles": 29582
+      "runtimeNondegenerateTriangles": 29736
     },
     "interiorLighting": {
       "distanceField": "/textures/villa/villa-distance.bin",
@@ -155,7 +175,7 @@
       "samplesPerMetre": 24,
       "format": "R8_UNORM",
       "source": "bake_interior.py",
-      "modelSHA256": "fc99f4c624a63a2e5050ef0b18634b70f0b7616f83cb0b12eb70694c17f465cb"
+      "modelSHA256": "325c16401ea1ca73bec58d1bccc9f92292f93292e5fed8eaab28846b274d2ff6"
     }
   },
   "nodes": {
@@ -234,6 +254,7 @@
     ],
     "green": [
       "SolarPanel_Roof",
+      "PV_Combiner",
       "SolarConduit_East",
       "Inverter_East",
       "Battery_Storage",

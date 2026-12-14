@@ -33,6 +33,16 @@ export class SolarPowerFlow implements FeatureModule {
     const wallX = eave.x + 0.06;
     const inverterFace = inverter.x + 0.35;
     const batteryFace = battery.x + 0.44;
+    // The tilted rack feeds the fixed combiner at its east end. Follow the
+    // centre gap above the panels, then drop to the original roof conduit.
+    const combiner = rootModel.getObjectByName('PV_Combiner') && locate(rootModel, 'PV_Combiner');
+    const rackRoute = combiner
+      ? [
+          new Vector3(array.x, array.y + 0.09, array.z),
+          new Vector3(combiner.x, array.y + 0.09, combiner.z),
+          new Vector3(combiner.x, combiner.y + 0.05, combiner.z),
+        ]
+      : [new Vector3(array.x, head.y + 0.105, head.z)];
     const roofBends = rootModel.getObjectByName('PV_Corner')
       ? ['PV_Corner', 'PV_Turn', 'PV_Edge'].map(name => {
           const point = locate(rootModel, name);
@@ -46,7 +56,7 @@ export class SolarPowerFlow implements FeatureModule {
         ];
     this.routes = [
       makeFlowRoute([
-        new Vector3(array.x, head.y + 0.105, head.z),
+        ...rackRoute,
         new Vector3(head.x, head.y + 0.065, head.z),
         ...roofBends,
         new Vector3(wallX, eave.y + 0.04, eave.z),

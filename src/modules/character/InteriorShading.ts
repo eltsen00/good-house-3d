@@ -157,7 +157,10 @@ export class InteriorShading implements FeatureModule {
     root.traverse(node => {
       if (!(node instanceof Mesh) || node.userData.walkSurface) return;
       for (const mat of Array.isArray(node.material) ? node.material : [node.material]) {
-        if (mat instanceof MeshStandardMaterial && !mat.transparent && !mat.alphaTest) materials.add(mat);
+        if (mat instanceof MeshStandardMaterial && !mat.transparent && !mat.alphaTest
+          && mat.userData.skipVillaInterior !== true) {
+          materials.add(mat);
+        }
       }
     });
     for (const mat of materials) {
