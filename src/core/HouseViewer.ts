@@ -675,9 +675,10 @@ export class HouseViewer {
     if (this.width > 0 && this.height > 0) {
       const native = Math.min(window.devicePixelRatio || 1, 2);
       const scale = Math.sqrt((2560*1440)/(this.width*this.height));
-      // Supersample smaller screens, keeping the existing adaptive quality
-      // controller free to lower the ratio when a view is expensive.
-      this.renderer.setPixelRatio(this.options.debug ? native : Math.max(native,Math.min(1.5,scale)));
+      // Apply the pixel budget after DPR. Otherwise a 2x display allocates
+      // a 4K multisample HDR buffer even when the CSS viewport is only 1080p.
+      const ratio = this.options.debug ? native : Math.min(scale, Math.max(native, 1.5));
+      if (this.renderer.getPixelRatio() !== ratio) this.renderer.setPixelRatio(ratio);
       this.renderer.setSize(this.width, this.height, false);
       this.camera.aspect = this.width / this.height;
       this.camera.updateProjectionMatrix();

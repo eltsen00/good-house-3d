@@ -189,6 +189,14 @@ test('dining switch powers the three globes, never the brass rail or the shared 
   point.shadow.needsUpdate = false;
   frame(12);
   assert.ok(point.shadow.needsUpdate);
+  devices.manualAction = 'Idle';
+  frame(12);
+  point.shadow.needsUpdate = false;
+  for (let i=0; i<6; ++i) frame(12);
+  assert.equal(point.shadow.needsUpdate,false,'idle turns reuse the nearby point shadow');
+  devices.manualAction = 'Walk';
+  frame(12);
+  assert.ok(point.shadow.needsUpdate,'walking invalidates the cached idle pose immediately');
   resident.position.set(4.5,0,3);
   point.shadow.needsUpdate = false;
   frame(12);

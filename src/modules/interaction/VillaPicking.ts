@@ -1,5 +1,5 @@
-import { Box3, BoxGeometry, Mesh, MeshBasicMaterial, Vector3 } from 'three';
-import type { Intersection, Object3D } from 'three';
+import { Box3, BoxGeometry, InstancedMesh, Mesh, MeshBasicMaterial, SkinnedMesh, Vector3 } from 'three';
+import type { Intersection, Object3D, Raycaster } from 'three';
 import { byNode, villaItems } from './VillaCatalog';
 import type { VillaItem } from './VillaCatalog';
 
@@ -100,6 +100,49 @@ export class VillaPicking {
     this.collect(this.root);
     for (const extra of this.extras) this.collect(extra);
     return this.meshes;
+  }
+
+  private readonly queue: { mesh: Mesh; entry: number }[] = [];
+
+  // A ray aimed at a kitchen light also crosses the furnished rooms above.
+  // Test boxes first, then stop once even the nearest corner of the next
+  // candidate is beyond a solid hit. Transparent glass must not stop a ray.
+  intersect(caster: Raycaster, hits: Hit[]) {
+    const { ray } = caster;
+    const queue = this.queue;
+    let count = 0;
+    for (const mesh of this.candidates()) {
+      if (!mesh.layers.test(caster.layers)) continue;
+      let entry = 0;
+      if (!(mesh instanceof SkinnedMesh || mesh instanceof InstancedMesh || mesh.morphTargetInfluences)) {
+        const geo = mesh.geometry;
+        if (!geo.boundingBox) geo.computeBoundingBox();
+        this.box.copy(geo.boundingBox!).applyMatrix4(mesh.matrixWorld);
+        if (!this.box.containsPoint(ray.origin)) {
+          if (!ray.intersectBox(this.box, this.sample)) continue;
+          entry = this.sample.distanceTo(ray.origin);
+          if (entry > caster.far) continue;
+        }
+      }
+      const slot = queue[count++] ??= { mesh, entry };
+      slot.mesh = mesh;
+      slot.entry = entry;
+    }
+    queue.length = count;
+    queue.sort((a,b) => a.entry - b.entry);
+    let limit = caster.far;
+    for (const { mesh, entry } of queue) {
+      if (entry > limit + 1e-5) break;
+      const first = hits.length;
+      mesh.raycast(caster, hits);
+      for (let i = first; i < hits.length; i++) {
+        const hit = hits[i]!;
+        const mat = Array.isArray(mesh.material) ? mesh.material[hit.face?.materialIndex ?? 0] : mesh.material;
+        if (!mat?.visible || mat.opacity === 0 || (mat.transparent && /glass|glazing/i.test(mat.name))) continue;
+        limit = Math.min(limit, hit.distance);
+      }
+    }
+    hits.sort((a,b) => a.distance - b.distance);
   }
 
   private match(hit: Hit): VillaItem | undefined {
@@ -227,6 +270,7 @@ export class VillaPicking {
     this.geometry.dispose();
     this.material.dispose();
     this.proxies.clear();
+    this.queue.length = 0;
     this.meshes.length = 0;
   }
 }

@@ -113,14 +113,15 @@ const indirect = /* glsl */ `
       day*(vec3(.12,.15,.20)*sky + vec3(.11,.085,.065)*max(0.,-n.y));
     // Light the two worktops from the actual hood and under-cabinet LEDs.
     // The existing distance field attenuates light behind the cookware.
-    if ((villaLevels.z>0. || roomPower.z>0.) && p.y>.52 && p.y<1.84 && p.x< -2.43 && p.z< -2.4) {
+    float taskPower = roomPower.z<0. ? villaLevels.z*(1.-smoothstep(.06,.52,day)) : roomPower.z;
+    if (taskPower>0. && p.y>.52 && p.y<1.84 && p.x< -2.43 && p.z< -2.4) {
       vec3 hood = vec3(clamp(p.x,-3.78,-2.94),1.803,-5.023);
       vec3 rail = vec3(-6.698,1.412,clamp(p.z,-4.542,-2.857));
-      float wash = downlight(p,n,hood)*(1.-smoothstep(-5.03,-4.23,p.z))*1.32
-                 + downlight(p,n,rail)*(1.-smoothstep(-6.56,-5.94,p.x))*.61;
-      float power = roomPower.z<0. ? villaLevels.z*(1.-smoothstep(.06,.52,day)) : roomPower.z;
+      float wash = 0.;
+      if (p.z < -4.23) wash += downlight(p,n,hood)*(1.-smoothstep(-5.03,-4.23,p.z))*1.32;
+      if (p.x < -5.94) wash += downlight(p,n,rail)*(1.-smoothstep(-6.56,-5.94,p.x))*.61;
       reflectedLight.directDiffuse += diffuseColor.rgb*(1.-metalnessFactor)*
-        vec3(1.,.79,.51)*wash*power*visibility;
+        vec3(1.,.79,.51)*wash*taskPower*visibility;
     }
     if (upperPower>0. && p.x> -2.41 && p.x<.01 && p.z< -1.45 && p.z> -5.02) {
       // Paired wall-mounted luminaires above each stair landing.
@@ -165,6 +166,8 @@ export class VillaLighting implements FeatureModule {
   private readonly lamps: { light: PointLight; previous: Vector3; active: boolean; nearResident?: boolean }[] = [];
   private elapsed = 0;
   private following = false;
+  private lastPose?: string;
+  private residentVisible = true;
   private resident?: Object3D;
   private readonly nearbyWindows = new Set<SpotLight>();
   private readonly residentCentre = new Vector3();
@@ -459,11 +462,19 @@ export class VillaLighting implements FeatureModule {
       ? 1 - MathUtils.smoothstep(day, .06, .52) : 1;
     // BedroomLighting writes fresh base levels for both lamps and shades each frame.
     for (const shade of this.shades) shade.emissiveIntensity *= automatic;
-    this.elapsed += delta;
-    const animate = this.elapsed >= 1 / 30 - 1e-6;
-    if (animate) this.elapsed %= 1 / 30;
+    // A stationary camera turn does not move the casters. Only sample idle
+    // breathing occasionally. Switches, cabinet motion and pose changes
+    // invalidate the relevant maps immediately, independently of this clock.
     const following = !!this.devices?.manualAction;
-    const changed = following !== this.following;
+    const pose = this.devices?.manualAction ?? state.character?.currentAction;
+    const visible = !this.resident || this.resident.visible && this.resident.parent?.visible !== false;
+    const changed = following !== this.following || this.lastPose !== pose || visible !== this.residentVisible;
+    this.lastPose = pose;
+    this.residentVisible = visible;
+    const interval = pose === 'Idle' ? 1 / 6 : 1 / 30;
+    this.elapsed += delta;
+    const animate = changed || this.elapsed >= interval - 1e-6;
+    if (animate) this.elapsed = changed ? 0 : this.elapsed % interval;
     if (following && this.resident) {
       this.resident.getWorldPosition(this.residentCentre);
       this.residentCentre.y += .9;
@@ -548,7 +559,7 @@ export class VillaLighting implements FeatureModule {
         ? light.position.distanceToSquared(this.residentCentre) < (light.distance + 1) ** 2
         : i < 2;
       if (active && (!lamp.active || !previous.equals(light.position) ||
-          near !== lamp.nearResident || (near && (animate || changed)))) {
+          near !== lamp.nearResident || (near && animate))) {
         light.shadow.needsUpdate = true;
         previous.copy(light.position);
       }
@@ -570,6 +581,7 @@ export class VillaLighting implements FeatureModule {
     this.nearbyWindows.clear();
     this.resident = undefined;
     this.following = false;
+    this.lastPose = undefined;
     this.restore.length = this.lamps.length = 0;
     this.shades.clear();
     this.bedroomLights.clear();

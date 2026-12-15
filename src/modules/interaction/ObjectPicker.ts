@@ -131,12 +131,16 @@ export class ObjectPicker implements FeatureModule {
   }
 
   private readonly sight = new Vector3();
+  private static readonly maxReach = 3.4;
 
   nearby(doors: VillaDoors, eye?: Vector3) {
     if (!this.villa || this.disposed || !this.root) return;
     const rect = this.canvas.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
-    const target = this.pick(rect.left+rect.width/2,rect.top+rect.height/2);
+    // Don't test the rest of the villa behind a nearby switch. Include the
+    // actual retracted boom so third-person reach is unchanged.
+    const reachLimit = ObjectPicker.maxReach + (eye ? this.camera.getWorldPosition(this.sight).distanceTo(eye) : 0);
+    const target = this.pick(rect.left+rect.width/2,rect.top+rect.height/2,reachLimit);
     // The reticle still aims from the lens. Ignore portals behind the
     // resident and measure reach from the body, not the end of the boom.
     const ray = this.raycaster.ray;
@@ -146,7 +150,9 @@ export class ObjectPicker implements FeatureModule {
     if (opening) return villaItems.get('villa:'+opening);
     if (!target || !this.pickedHit) return;
     const item = villaItems.get(target.name);
-    const distance = item?.control === 'lamp' || item?.control === 'roomLight' || item?.control === 'ac' ? 3.4 : 2.45;
+    if (!item?.control) return;
+    const distance = item.control === 'lamp' || item.control === 'roomLight' || item.control === 'ac'
+      ? ObjectPicker.maxReach : 2.45;
     if (!eye) return this.pickedHit.distance <= distance ? item : undefined;
     const reach = this.sight.subVectors(this.pickedHit.point, eye).length();
     if (reach > distance || this.pickedHit.distance < advance) return;
@@ -154,7 +160,7 @@ export class ObjectPicker implements FeatureModule {
     this.raycaster.set(eye, this.sight.normalize());
     this.raycaster.far = reach;
     this.hits.length = 0;
-    this.raycaster.intersectObjects(this.villa.candidates(), false, this.hits);
+    this.villa.intersect(this.raycaster, this.hits);
     this.raycaster.far = Infinity;
     const direct = this.villa.resolve(this.hits);
     if (direct?.target === target || this.villa.obstruction >= reach - .03) return item;
@@ -219,7 +225,7 @@ export class ObjectPicker implements FeatureModule {
     this.options.onFocus?.(object, this.pickedHit?.point);
   };
 
-  private pick(x: number, y: number): Object3D | null {
+  private pick(x: number, y: number, limit = Infinity): Object3D | null {
     if (!this.root) return null;
     const rect = this.canvas.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0 || x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) return null;
@@ -234,8 +240,8 @@ export class ObjectPicker implements FeatureModule {
       const camera = this.camera as Camera & { near: number; far: number };
       const cosine = this.raycaster.ray.direction.dot(camera.getWorldDirection(this.viewDirection));
       this.raycaster.near = camera.near / cosine;
-      this.raycaster.far = camera.far / cosine;
-      this.raycaster.intersectObjects(this.villa.candidates(), false, this.hits);
+      this.raycaster.far = Math.min(limit, camera.far / cosine);
+      this.villa.intersect(this.raycaster, this.hits);
       this.raycaster.near = 0;
       this.raycaster.far = Infinity;
       const resolved = this.villa.resolve(this.hits);

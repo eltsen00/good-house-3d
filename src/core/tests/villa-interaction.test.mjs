@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
-import { BoxGeometry, Group, Mesh, MeshStandardMaterial, Vector3 } from 'three';
+import { BoxGeometry, Group, Mesh, MeshStandardMaterial, Raycaster, Vector3 } from 'three';
 
 const server = await createServer({
   root: fileURLToPath(new URL('../../../', import.meta.url)), configFile: false, appType: 'custom',
@@ -30,6 +30,32 @@ function fixture(t) {
   });
   return { root, hit, picker, pick: (...hits) => picker.resolve(hits)?.target };
 }
+
+test('looking up at a kitchen light skips the floor above and still picks through glass', t => {
+  const { picker, root, hit } = fixture(t);
+  const upstairs = hit('Bedroom_2F_A_Suite').object;
+  upstairs.position.y = 3.7;
+  upstairs.raycast = () => assert.fail('unreachable or occluded room was raycast');
+  const lamp = hit('Light_Kitchen').object;
+  lamp.position.y = 2.5;
+  const pane = hit('Window_LivingRoom_Glass').object;
+  pane.position.y = 1.2;
+  Object.assign(pane.material, { name: 'Glass', transparent: true });
+  const ray = new Raycaster(new Vector3(),new Vector3(0,1,0));
+  function aim() {
+    root.updateMatrixWorld(true);
+    const hits = [];
+    picker.intersect(ray, hits);
+    return picker.resolve(hits)?.target.name;
+  }
+  assert.equal(aim(), 'villa:Light_Kitchen');
+  pane.material.transparent = false;
+  assert.equal(aim(), 'villa:Window_LivingRoom_Frame');
+  lamp.position.x = 2;
+  pane.position.x = 1;
+  ray.far = 3;
+  assert.equal(aim(), undefined);
+});
 
 test('stacks, cushions and seat share one identity without selecting unrelated furniture', t => {
   const { hit, pick } = fixture(t);
