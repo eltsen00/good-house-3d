@@ -1,5 +1,5 @@
 import { CircleGeometry, Vector3 } from 'three';
-import type { Camera, Object3D, Scene } from 'three';
+import type { Camera, PerspectiveCamera, Object3D, Scene } from 'three';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import type { FeatureModule } from '../../types/houseState';
 
@@ -34,7 +34,25 @@ export class BathroomMirrors implements FeatureModule {
   }
 
   update(): void {
-    const eye = this.camera.position;
+    this.place(this.camera.position);
+  }
+
+  // All bathrooms share one reflector and render target.
+  warmup(camera: PerspectiveCamera, draw: () => void): void {
+    const first = this.available[0];
+    if (!first) return;
+    camera.position.copy(first.centre);
+    camera.position.x += first.facing * 1.4;
+    camera.lookAt(first.centre);
+    try {
+      this.place(camera.position);
+      draw();
+    } finally {
+      this.update();
+    }
+  }
+
+  private place(eye: Vector3): void {
     this.mirror.visible = false;
     for (const { name, centre, facing } of this.available) {
       const forward = (eye.x-centre.x)*facing;

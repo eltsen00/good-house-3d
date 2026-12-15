@@ -152,7 +152,7 @@ export class ContactShadows {
     await ready;
   }
 
-  render(renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera): void {
+  render(renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera, present = true): void {
     const { x: w, y: h } = renderer.getDrawingBufferSize(this.size);
     this.beauty.setSize(w, h);
     this.ao.setSize(Math.ceil(w/2), Math.ceil(h/2));
@@ -163,6 +163,7 @@ export class ContactShadows {
     this.uniforms.stepUV.value.set(1/this.ao.width, 1/this.ao.height);
     const eye = camera.position;
     this.uniforms.indoors.value = Math.abs(eye.x)<8 && Math.abs(eye.z)<6.5 && eye.y<10.5;
+    const previous = renderer.getRenderTarget();
     const autoReset = renderer.info.autoReset;
     try {
       renderer.setRenderTarget(this.beauty);
@@ -173,12 +174,13 @@ export class ContactShadows {
         this.quad.material = this.sample;
         this.quad.render(renderer);
       }
+      if (!present) return;
       renderer.setRenderTarget(null);
       this.quad.material = this.output;
       this.quad.render(renderer);
     } finally {
       renderer.info.autoReset = autoReset;
-      renderer.setRenderTarget(null);
+      renderer.setRenderTarget(previous);
     }
   }
 

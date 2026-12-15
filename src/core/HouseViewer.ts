@@ -15,10 +15,12 @@ import type { DaylightState } from './daylight';
 import { WalkController } from './navigation/WalkController';
 import { WALK_DIMENSIONS } from './navigation/WalkCollisionWorld';
 import { installCanvasInputPolicy } from './CanvasInputPolicy';
+import type { BathroomMirrors } from './environment/BathroomMirrors';
 import { ContactShadows } from './environment/ContactShadows';
 import { FacadeGlass } from './environment/FacadeGlass';
 import { installPatioAccess } from './environment/PatioAccess';
 import type { InteriorDetail } from './environment/InteriorDetail';
+import { RoamMonitor } from './RoamMonitor';
 import { RoomShadows } from './environment/RoomShadows';
 import { VillaDoors } from './environment/VillaDoors';
 import type { VillaDevices } from '../modules/interaction/VillaDevices';
@@ -114,6 +116,7 @@ export class HouseViewer {
   private resetRequested = false;
   private snapshot: HTMLCanvasElement | null = null;
   private userPaused = false;
+  private monitor?: RoamMonitor;
   private smoothMode = false;
   get smooth(): boolean { return this.smoothMode; }
 
@@ -395,14 +398,33 @@ export class HouseViewer {
         }
       }
     });
-    if (!this.renderer.extensions.has('EXT_color_buffer_float')) return;
+    this.monitor?.dispose();
+    this.monitor = undefined;
+    if (!this.renderer.extensions.has('EXT_color_buffer_float')) {
+      this.monitor = new RoamMonitor(this.renderer, this.scene);
+      return;
+    }
     if (this.modelRoot) this.glass ??= new FacadeGlass(this.modelRoot);
     this.contacts ??= new ContactShadows();
     this.contacts.setSmooth(this.smoothMode);
     await this.contacts.prepare(this.renderer, this.scene, this.camera);
+    if (this.disposed || !this.contacts) return;
+    // compileAsync(scene) misses the indoor AO quad and the hidden mirror.
+    // Draw into the real targets while loading without moving the visitor.
+    const probe = this.camera.clone();
+    const contacts = this.contacts;
+    const draw = () => contacts.render(this.renderer, this.scene, probe, false);
+    probe.position.set(-2.06, 5.25, .60);
+    probe.lookAt(4.82, 5.15, .72);
+    draw();
+    const mirrors = this.modules.get('bathroom-mirrors') as BathroomMirrors | undefined;
+    mirrors?.warmup(probe, draw);
+    this.monitor = new RoamMonitor(this.renderer, this.scene);
   }
 
   private clearModules(): void {
+    this.monitor?.dispose();
+    this.monitor = undefined;
     this.releaseResident();
     if (this.devices) this.devices.walking = false;
     this.devices = undefined;
@@ -724,6 +746,7 @@ export class HouseViewer {
       if (this.raf) cancelAnimationFrame(this.raf);
       this.raf = 0;
       this.lastTime = null;
+      this.monitor?.resume();
       this.sampleStart = null;
       this.sampleFrames = 0;
       this.fps = null;
@@ -745,6 +768,9 @@ export class HouseViewer {
     const deltaSeconds = this.lastTime === null ? 0 : Math.min(Math.max((time - this.lastTime) / 1000, 0), 0.1);
     this.lastTime = time;
     try {
+      const probe=this.monitor;
+      const trace=probe?.start(time,performance.now());
+      let mark=performance.now();
       if (this.resetRequested) this.reset();
       const state = this.options.readState?.();
       const lighting=state && this.modules.has('villa-lighting')
@@ -760,6 +786,8 @@ export class HouseViewer {
           if (this.devices) this.devices.manualAction = pose.speed > .05 ? 'Walk' : 'Idle';
         }
       }
+      if(trace) trace.walk=+(performance.now()-mark).toFixed(2);
+      mark=performance.now();
       let roomCut: PresetCameraId | null = null;
       if (state) {
         const next = state.activePresetCamera;
@@ -776,17 +804,39 @@ export class HouseViewer {
         this.selectedName = state.selectedObjectName;
         this.picker.update(deltaSeconds, state);
         for (const module of this.modules.values()) {
+          const start=performance.now();
           module.update(deltaSeconds,lighting && lightModules.has(module.id) ? lighting : state);
+          const duration=performance.now()-start;
+          if (trace && duration>trace.moduleMs && duration>=.5) {
+            trace.module=module.id;
+            trace.moduleMs=+duration.toFixed(2);
+          }
         }
       } else this.picker.refresh();
+      if (trace) trace.update=+(performance.now()-mark).toFixed(2);
+      mark=performance.now();
       if (this.walker.active) this.checkInteraction(false);
       else this.rig.update(deltaSeconds);
-      if (lighting) this.glass?.render(this.renderer,this.scene,this.camera,lighting.comfort.sunHour,lighting.smart.sceneMode);
-      if (this.contacts) {
-        this.contacts.render(this.renderer, this.scene, this.camera);
-      } else this.renderer.render(this.scene, this.camera);
+      if (trace) {
+        trace.pick=+(performance.now()-mark).toFixed(2);
+        probe?.beginDraw(trace);
+      }
+      mark=performance.now();
+      try {
+        if (lighting) this.glass?.render(this.renderer,this.scene,this.camera,lighting.comfort.sunHour,lighting.smart.sceneMode);
+        if (trace) trace.glass=+(performance.now()-mark).toFixed(2);
+        mark=performance.now();
+        if (this.contacts) {
+          this.contacts.render(this.renderer, this.scene, this.camera);
+        } else this.renderer.render(this.scene, this.camera);
+      } finally {
+        if(trace) probe?.endDraw(trace);
+      }
+      if(trace) trace.render=+(performance.now()-mark).toFixed(2);
       if (roomCut) this.switchRoom(roomCut);
       this.frames += 1;
+      if(trace) probe?.finish(trace,this.camera,this.thirdPerson?'third':this.walker.active?'walk':'orbit',
+        lighting?.comfort.sunHour??0,this.smoothMode);
       if (this.sampleStart === null) {
         this.sampleStart = time;
         this.sampleFrames = 0;
@@ -812,6 +862,8 @@ export class HouseViewer {
   private readonly onVisibilityChange = (): void => { this.reconcileLoop(); };
   private readonly onContextLost = (event: Event): void => {
     event.preventDefault();
+    this.monitor?.dispose();
+    this.monitor = undefined;
     this.contextLost = true;
     this.reconcileLoop();
     this.options.onError?.('WebGL 上下文已丢失；恢复后可继续，也可点击“重建视口”。');
@@ -820,6 +872,7 @@ export class HouseViewer {
     if (this.disposed) return;
     this.glass?.reset();
     this.contextLost = false;
+    if (this.contacts || this.devices) this.monitor = new RoamMonitor(this.renderer, this.scene);
     this.scene.traverse(node => {
       if ('shadow' in node && node.shadow instanceof LightShadow) node.shadow.needsUpdate = true;
     });
