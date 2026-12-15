@@ -131,7 +131,8 @@ export class VillaLandscape implements FeatureModule {
   private exteriorLighting(root: Object3D): void {
     const materials = new Set<MeshStandardMaterial>();
     for (const name of ['Floor_02_Walls','Floor_03_Walls','Driveway_Main','Floor_01_Base_East',
-      'Balcony_2F_East_Floor','Balcony_3F_Floor','Garden_Path','Site_Ground']) {
+      'Balcony_2F_East_Floor','Balcony_3F_Floor','Garden_Path','Site_Ground','Garage_Front',
+      'Facade_EntryScreen','Entry_Recess_Dark_Lining','Entry_Canopy']) {
       const node = root.getObjectByName(name);
       if (node instanceof Mesh && node.material instanceof MeshStandardMaterial) materials.add(node.material);
     }
@@ -155,8 +156,12 @@ export class VillaLandscape implements FeatureModule {
               float cone = dx/(.135+.49*dy);
               wash = exp(-cone*cone-1.55*dy-2.1*abs(wp.z-5.93))*1.4;
             } else if (wp.z > 5.7 && wp.y < 3.35) {
-              float dx = min(abs(wp.x+1.50),abs(wp.x-2.05));
-              wash = .65*exp(-1.4*dx-1.1*abs(wp.z-6.12));
+              float edge = abs(wp.y-clamp(wp.y,.37,2.89));
+              float strip = min(length(wp.xz-vec2(-1.07,5.99)),length(wp.xz-vec2(1.90,6.196)));
+              wash = .79*exp(-2.1*strip-3.*edge);
+              vec2 offset = wp.xz-vec2(.06,6.45);
+              float drop = max(0.,3.149-wp.y);
+              wash += .84*smoothstep(0.,.31,drop)*exp(-dot(offset,offset)/(.32+.57*drop))/(1.+.31*drop);
               if (wp.y < .5) {
                 vec2 p = wp.xz - vec2(-3.8,6.55);
                 wash += .24*exp(-.29*dot(p,p));

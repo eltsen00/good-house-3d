@@ -45,7 +45,7 @@ room('一楼 · 玄关')('Entry_Door', '入户门', 'door', undefined, ['Entry_D
 room('一楼 · 玄关')('Entry_ShoeCabinet', '玄关鞋柜');
 room('一楼 · 玄关')('Entry_Bench', '换鞋凳');
 room('一楼 · 玄关')('Sensor_Door_Entry', '门磁传感器', 'entry');
-room('一楼 · 门廊')('Light_Porch', '壁灯');
+room('一楼 · 门廊')('Light_Porch', '雨棚顶灯');
 room('一楼 · 门廊')('Light_Entry_Vertical_L', '入口灯带');
 room('一楼 · 门廊')('Light_Entry_Vertical_R', '入口灯带');
 const kitchen = room('一楼 · 厨房');

@@ -1,6 +1,7 @@
 import { Box3, Color, MathUtils, Mesh, MeshStandardMaterial, PointLight, Vector3 } from 'three';
 import type { Camera, Object3D, Scene } from 'three';
 import type { FeatureModule, HouseState } from '../../types/houseState';
+import { bathCeilings, bedroomEmitters, fixedEmitters } from './FixtureLayout';
 import { daylightAt } from './VillaDaylight';
 
 interface Room {
@@ -9,10 +10,11 @@ interface Room {
   bath?: boolean;
 }
 
-function bath(x: number, floor: number, z: number, mirrorX: number, mirrorZ: number): Room {
+function bath(ceiling: typeof bathCeilings[number]): Room {
+  const [x, floor, z] = ceiling.room;
   return {
     bounds: new Box3().setFromCenterAndSize(new Vector3(x, floor + 1.5, z), new Vector3(2.18, 3, 2.92)),
-    positions: [new Vector3(x, floor + 2.56, z), new Vector3(mirrorX, floor + 1.68, mirrorZ)],
+    positions: ceiling.z.map(depth => new Vector3(ceiling.x, ceiling.y - .065, depth)),
     bath: true,
   };
 }
@@ -37,24 +39,19 @@ export class BedroomLighting implements FeatureModule {
   constructor(private readonly camera: Camera) {}
 
   init(scene: Scene, root: Object3D): void {
-    this.living.position.set(4.34, 2.91, 1.97);
-    this.entry.position.set(.58, 2.58, 2.13);
-    this.dining.position.set(-4.75, 1.96, -1.39);
-    this.kitchen.position.set(-4.47, 2.93, -3.76);
+    for (const key of Object.keys(fixedEmitters) as (keyof typeof fixedEmitters)[]) {
+      this[key].position.fromArray(fixedEmitters[key]);
+    }
     // Check the ground-floor bathroom before the overlapping senior suite bounds.
-    this.rooms.push(
-      bath(1.13, .054, -3.96, .61, -3.19),
-      bath(-5.9, 3.654, 2.19, -5.16, 1.31),
-      bath(-3.55, 3.654, 2.19, -2.77, 1.31),
-      bath(-5.59, 6.954, 2.71, -4.64, 1.88),
-    );
+    this.rooms.push(...bathCeilings.map(bath));
     root.traverse(node => {
       const { bedroomLights: lamps, bedroomBounds: bounds } = node.userData;
       if (Array.isArray(lamps) && lamps.length === 9 && lamps.every(Number.isFinite)
         && Array.isArray(bounds) && bounds.length === 6 && bounds.every(Number.isFinite)) {
+        const sources = bedroomEmitters(node.name, lamps);
         this.rooms.push({
           bounds: new Box3().setFromArray(bounds),
-          positions: [0, 3, 6].map(offset => new Vector3().fromArray(lamps, offset)),
+          positions: [0, 3, 6].map(offset => new Vector3().fromArray(sources, offset)),
         });
       }
       if (!(node instanceof Mesh)) return;
@@ -88,6 +85,7 @@ export class BedroomLighting implements FeatureModule {
     const next = this.rooms.find(room => room.bounds.containsPoint(this.camera.position));
     if (next !== this.room) {
       this.room = next;
+      this.left.distance = next?.bath ? 4.8 : 1.85;
       if (next) {
         this.main.position.copy(next.positions[0]!);
         this.left.position.copy(next.positions[1]!);
@@ -95,9 +93,9 @@ export class BedroomLighting implements FeatureModule {
       }
     }
     this.main.color.copy(next?.bath ? this.cool : this.living.color);
-    this.main.intensity = next ? (next.bath ? 5.2 : 7.8) * power : 0;
-    this.left.color.setHex(next?.bath ? 0xffedce : 0xffbc7b);
-    this.left.intensity = next ? (sleep ? .22 : 1.1 * power) : 0;
+    this.main.intensity = next ? (next.bath ? 2.85 : 7.8) * power : 0;
+    this.left.color.setHex(next?.bath ? 0xfff8ef : 0xffbc7b);
+    this.left.intensity = next?.bath ? 2.85 * power : next ? (sleep ? .22 : 1.1 * power) : 0;
     this.right.intensity = next?.bath ? 0 : this.left.intensity;
   }
 

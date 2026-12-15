@@ -2,6 +2,8 @@ import { BackSide, Box3, CylinderGeometry, Group, MathUtils, Mesh, MeshStandardM
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Object3D, Scene } from 'three';
 import type { FeatureModule, HouseState } from '../../types/houseState';
+import { bedroomEmitters, fixedEmitters } from '../../modules/character/FixtureLayout';
+import { fixtureDispatch, sampleFitting } from './FixtureLight';
 import { daylightAt } from '../../modules/character/VillaDaylight';
 import type { VillaDevices } from '../../modules/interaction/VillaDevices';
 
@@ -23,10 +25,10 @@ const interior = new Box3(new Vector3(-7.45, 0, -6), new Vector3(7.45, 10.15, 6)
 // Fixture centres in the exported villa, just below each diffuser. The last
 // three lights are positioned by BedroomLighting when the occupied room changes.
 const fixtures = [
-  { position: [4.34, 3.01, 1.97], size: 512, power: 1.25 },
-  { position: [0, 3.01, 2.7], size: 256, power: .76 },
-  { position: [-4.75, 1.89, -1.39], size: 384, power: .8 },
-  { position: [-4.47, 3.05, -3.76], size: 512, power: 1.12 },
+  { position: fixedEmitters.living, size: 512, power: 1.25 },
+  { position: fixedEmitters.entry, size: 256, power: .76 },
+  { position: fixedEmitters.dining, size: 384, power: .8 },
+  { position: fixedEmitters.kitchen, size: 512, power: 1.12 },
   { size: 512, power: 1.12 },
   { size: 256, power: .68 },
   { size: 256, power: .68 },
@@ -111,17 +113,34 @@ const indirect = /* glsl */ `
     reflectedLight.indirectSpecular *= mix(.42,1.,visibility)*fill;
     reflectedLight.indirectDiffuse += diffuseColor.rgb*(1.-metalnessFactor)*visibility *
       day*(vec3(.12,.15,.20)*sky + vec3(.11,.085,.065)*max(0.,-n.y));
-    // Light the two worktops from the actual hood and under-cabinet LEDs.
-    // The existing distance field attenuates light behind the cookware.
+    // Grazing light from the two cove channels and vertical TV-wall strips.
+    if (livingPower>0. && p.y<3.33 && p.x>2.22 && p.x<6.72 && p.z>-.57) {
+      vec2 edge = vec2(p.x<4.48 ? 2.51 : 6.458,clamp(p.z,-.307,5.398));
+      vec3 delta = vec3(edge.x,3.181,edge.y)-p;
+      float cove = max(0.,dot(n,delta))/(.07+dot(delta,delta)*2.);
+      float wall = 0.;
+      if (p.z<.4 && p.x<6.38) {
+        vec3 strip = vec3(p.x<4.35 ? 2.734 : 5.96,clamp(p.y,.31,3.14),-.45)-p;
+        wall = max(0.,dot(n,strip))/(.04+3.*dot(strip,strip));
+      }
+      reflectedLight.directDiffuse += diffuseColor.rgb*(1.-metalnessFactor)*visibility *
+        villaTint*livingPower*(cove*.44+wall*.37);
+    }
+    // The range hood has its own switched emitter. Only the cabinet strip
+    // follows the kitchen circuit.
     float taskPower = roomPower.z<0. ? villaLevels.z*(1.-smoothstep(.06,.52,day)) : roomPower.z;
-    if (taskPower>0. && p.y>.52 && p.y<1.84 && p.x< -2.43 && p.z< -2.4) {
-      vec3 hood = vec3(clamp(p.x,-3.78,-2.94),1.803,-5.023);
-      vec3 rail = vec3(-6.698,1.412,clamp(p.z,-4.542,-2.857));
-      float wash = 0.;
-      if (p.z < -4.23) wash += downlight(p,n,hood)*(1.-smoothstep(-5.03,-4.23,p.z))*1.32;
-      if (p.x < -5.94) wash += downlight(p,n,rail)*(1.-smoothstep(-6.56,-5.94,p.x))*.61;
+    if (taskPower>0. && p.y>.52 && p.y<1.64 && p.x< -5.94 && p.z> -3.95 && p.z< -1.08) {
+      vec3 rail = vec3(-6.698,1.57,clamp(p.z,-3.29,-1.77));
+      float wash = downlight(p,n,rail)*(1.-smoothstep(-6.56,-5.94,p.x))*.72;
+      wash *= 1.-smoothstep(.05,.66,abs(p.z-rail.z));
       reflectedLight.directDiffuse += diffuseColor.rgb*(1.-metalnessFactor)*
         vec3(1.,.79,.51)*wash*taskPower*visibility;
+    }
+    if (upperPower>0. && p.x< -1.28 && p.z>.21 && p.z<5.8 && p.y<3.3) {
+      float depth = clamp(p.z,1.68,4.43);
+      float garage = downlight(p,n,vec3(-5.54,3.09,depth))+downlight(p,n,vec3(-2.896,3.09,depth));
+      reflectedLight.directDiffuse += diffuseColor.rgb*(1.-metalnessFactor) *
+        vec3(.92,.94,1.)*upperPower*(garage*3.1+.08*visibility);
     }
     if (upperPower>0. && p.x> -2.41 && p.x<.01 && p.z< -1.45 && p.z> -5.02) {
       // Paired wall-mounted luminaires above each stair landing.
@@ -144,6 +163,9 @@ const indirect = /* glsl */ `
       if (roomPower.w>0. && lounge>0.) {
         vec3 lamp = p.y<6.9 ? vec3(3.85,6.35,1.88) : vec3(.60,9.52,1.68);
         light += lounge*3.6*downlight(p,n,lamp);
+      }
+      if (p.y>6.9 && lounge>0.) {
+        light += lounge*.90*downlight(p,n,vec3(clamp(p.x,-.50,1.70),9.56,1.68));
       }
       // Upward spill from the luminous edge of the ceiling fittings.
       // Limit this to nearby downward-facing ceiling, not the floor above.
@@ -199,7 +221,7 @@ export class VillaLighting implements FeatureModule {
     const glass = new MeshStandardMaterial({
       name: 'Dining opal', color: 0xfbf2de, roughness: .62, emissive: 0xffd397, emissiveIntensity: 0,
     });
-    // The point used to light the table is only 5 cm below the centre
+    // The point used to light the table is only 3 cm below the centre
     // globe. Bound its reflection on the diffuser, retaining the rim falloff.
     glass.onBeforeCompile = shader => {
       shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
@@ -241,7 +263,7 @@ export class VillaLighting implements FeatureModule {
       const centre = room.userData.bedroomLights;
       if (!Array.isArray(centre) || !Array.isArray(room.userData.bedroomBounds)) return;
       const key = room.name === 'Bedroom_3F_Master' ? 'Light_Master_Suite' : 'Light_'+room.name;
-      this.bedroomLights.set(key,{ centre:new Vector3().fromArray(centre), bounds:new Box3().setFromArray(room.userData.bedroomBounds) });
+      this.bedroomLights.set(key,{ centre:new Vector3().fromArray(bedroomEmitters(room.name, centre)), bounds:new Box3().setFromArray(room.userData.bedroomBounds) });
       root.getObjectByName(key)?.traverse(node => {
         if (!(node instanceof Mesh) || node.material.name !== 'Bedroom opal') return;
         const source = node.material as MeshStandardMaterial;
@@ -259,6 +281,7 @@ export class VillaLighting implements FeatureModule {
   private readonly diffuser = new MeshStandardMaterial({
     color: 0xfff3df, emissive: 0xffdaa0, emissiveIntensity: 0, roughness: .7,
   });
+  private readonly studyShade = this.diffuser.clone();
   private nightPass = false;
   private readonly table = new Vector4();
   private readonly sofa = new Vector4();
@@ -296,7 +319,8 @@ export class VillaLighting implements FeatureModule {
     pendant.position.set(-4.48,6.62,4.37);
     for (const [radius, height, y, material] of [
       [.086,.046,-.023,trim], [.012,.39,-.227,brass],
-      [.157,.083,-.46,brass], [.151,.13,-.565,this.diffuser], [.154,.012,-.63,brass],
+      [.157,.083,-.46,brass], [.151,.13,-.565,this.studyShade], [.154,.012,-.63,brass],
+      [.14,.009,-.637,this.studyShade],
     ] as const) {
       const mesh = new Mesh(new CylinderGeometry(radius,radius,height,48),material);
       mesh.position.y = y;
@@ -310,6 +334,7 @@ export class VillaLighting implements FeatureModule {
       brass.dispose();
       trim.dispose();
       this.diffuser.dispose();
+      this.studyShade.dispose();
     });
   }
 
@@ -346,7 +371,7 @@ export class VillaLighting implements FeatureModule {
       light.castShadow = true;
       shadow.mapSize.setScalar(fixture.size);
       // Ignore the lamp's own globes and support in its proxy point shadow.
-      // The dining bar ends 0.384 m above the point, flowers start >0.48 m below.
+      // The dining bar ends <0.36 m above the point, flowers start >0.48 m below.
       shadow.camera.near = i === 0 ? .85 : i === 2 ? .44 : .1;
       shadow.camera.far = light.distance;
       shadow.camera.updateProjectionMatrix();
@@ -389,7 +414,7 @@ export class VillaLighting implements FeatureModule {
         materials.add(mat);
         if (!mat.name.match(/opal|glow/i)) opaque = true;
       }
-      if (!opaque) return;
+      if (!opaque || node.parent?.userData.fixtureHardware) return;
       const cast = node.castShadow, receive = node.receiveShadow;
       node.castShadow = node.receiveShadow = true;
       this.restore.push(() => { node.castShadow = cast; node.receiveShadow = receive; });
@@ -440,6 +465,11 @@ export class VillaLighting implements FeatureModule {
         shader.uniforms.upperPower = this.upperPower;
         shader.uniforms.roomPower = { value:this.roomPower };
         shader.uniforms.livingPower = this.livingPower;
+        if (this.lamps.length === fixtures.length) {
+          shader.fragmentShader = shader.fragmentShader
+            .replace('getPointLightInfo( pointLight, geometryPosition, directLight );', fixtureDispatch)
+            .replace('void main() {', sampleFitting + '\nvoid main() {');
+        }
         // Declare the gallery functions after the distance-field helpers.
         shader.fragmentShader = shader.fragmentShader.replace('void main() {', localLighting + '\nvoid main() {');
       }
@@ -511,6 +541,7 @@ export class VillaLighting implements FeatureModule {
     this.upperPower.value = level;
     this.roomPower.set(family == null ? level : +family, multi == null ? level : +multi, kitchen == null ? -1 : +kitchen, +!night);
     this.diffuser.emissiveIntensity = 3.1*this.roomPower.x;
+    this.studyShade.emissiveIntensity = 2.6*level;
     for (const [room, sky] of this.windows) {
       const opening = openings[room];
       if (room === 'living') {
@@ -550,6 +581,7 @@ export class VillaLighting implements FeatureModule {
       else if (i===2 && dining != null) light.intensity = +dining * 2.85 * fixtures[i].power;
       else if (i===3 && kitchen != null) light.intensity = +kitchen * 8.6 * fixtures[i].power;
       else if (i>=4 && occupied != null) light.intensity = +occupied*(i===4 ? 7.8 : 1.1)*fixtures[i]!.power;
+      else if (i === 5 && light.distance > 4) light.intensity *= fixtures[4].power*automatic;
       else light.intensity *= fixtures[i]!.power*automatic;
       if (i === 2 && this.diningGlass) this.diningGlass.emissiveIntensity = light.intensity;
       const active = light.intensity > 0;
@@ -571,7 +603,7 @@ export class VillaLighting implements FeatureModule {
   reset(): void {
     this.elapsed = 0;
     this.livingPower.value=NaN;
-    this.upperPower.value = this.diffuser.emissiveIntensity = 0;
+    this.upperPower.value = this.diffuser.emissiveIntensity = this.studyShade.emissiveIntensity = 0;
     if (this.diningGlass) this.diningGlass.emissiveIntensity = 0;
     for (const lamp of this.lamps) lamp.active = false;
   }

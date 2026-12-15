@@ -3,7 +3,7 @@ import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import {
-  BoxGeometry, Mesh, MeshStandardMaterial, Object3D, PerspectiveCamera, Scene, ShaderLib, Texture,
+  Box3, BoxGeometry, Group, Mesh, MeshStandardMaterial, Object3D, PerspectiveCamera, Scene, ShaderLib, Texture,
 } from 'three';
 
 const server = await createServer({
@@ -11,6 +11,7 @@ const server = await createServer({
   server: { middlewareMode: true, watch: null, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true },
 });
 after(() => server.close());
+const { installFixtures } = await server.ssrLoadModule('/src/core/environment/FixtureMounts.ts');
 const { VillaLighting } = await server.ssrLoadModule('/src/core/environment/VillaLighting.ts');
 const { BathroomMirrors } = await server.ssrLoadModule('/src/core/environment/BathroomMirrors.ts');
 const { BedroomLighting } = await server.ssrLoadModule('/src/modules/character/BedroomLighting.ts');
@@ -131,6 +132,8 @@ test('actual interior shader keeps joint contacts but drops old wall pools and s
   const mat = new MeshStandardMaterial({ metalnessMap: packed, roughnessMap: packed });
   root.add(new Mesh(new BoxGeometry(), mat));
   const original = mat.onBeforeCompile;
+  const base = new BedroomLighting(new PerspectiveCamera());
+  base.init(scene,root);
   const field = new InteriorShading(new Texture(), root);
   field.init(scene, root);
   const lighting = new VillaLighting();
@@ -142,7 +145,9 @@ test('actual interior shader keeps joint contacts but drops old wall pools and s
   assert.match(shader.fragmentShader, /roughnessMap, vMetalnessMapUv/);
   assert.equal(shader.fragmentShader.match(/#include <aomap_fragment>/g)?.length, 1);
   lighting.dispose();
+  assert.match(shader.fragmentShader,/fixtureInfo\(pointLight,geometryPosition,vec3\(1\.02,0\.,0\.\),5/);
   field.dispose();
+  base.dispose();
   assert.equal(mat.onBeforeCompile, original);
 });
 
@@ -206,7 +211,11 @@ test('dining switch powers the three globes, never the brass rail or the shared 
   assert.equal(point.shadow.needsUpdate,false);
   delete devices.manualAction;
   devices.lamps.Light_Dining=false;
+  devices.lamps.Core_Family_Ceiling=false;
   frame(21);
+  const lamp = name => scene.getObjectByName(name).children.find(o=>o.material.emissive.getHex()).material;
+  assert.equal(lamp('Core_Family_Ceiling').emissiveIntensity,0);
+  assert.ok(lamp('Core_Study_Pendant').emissiveIntensity>0);
   assert.equal(point.intensity,0);
   assert.ok(opal.emissiveIntensity>0);
   frame(21,'emergency');
@@ -222,4 +231,68 @@ test('dining switch powers the three globes, never the brass rail or the shared 
   assert.equal(bulbs.geometry,geometry);
   base.dispose();
   for(const item of [geometry,rod,brass,opal]) item.dispose();
+});
+
+test('bathroom ceiling pairs reuse the bedroom lights without an extra vanity source', () => {
+  const scene=new Scene(), root=new Group(), camera=new PerspectiveCamera();
+  const base=new BedroomLighting(camera), lighting=new VillaLighting();
+  root.name='Bedroom_2F_A';
+  root.userData.bedroomLights=[-4.75,6.271,-2.943,-5.713,5.047,-5.09,-3.387,5.047,-5.09];
+  root.userData.bedroomBounds=[-7,3.6,-5.8,-3,6.6,-.33];
+  scene.add(root);
+  base.init(scene,root);
+  lighting.init(scene,root);
+  const state={smart:{sceneMode:'home',livingLightOn:false,lightColorTemp:3500,curtainOpenRatio:1},comfort:{sunHour:21}};
+  const points=scene.children.filter(o=>o.isPointLight);
+  const [main,left,right]=points.slice(4);
+  const frame=()=>{
+    base.update(1/60,state);
+    lighting.update(1/60,state);
+  };
+  for(const [x,y,z1,z2] of [[1.2315,3.0575,-4.685,-3.408],[-6.024,6.4275,1.499,3.056],
+      [-3.691,6.4275,1.499,3.056],[-5.75,9.7275,2.091,3.505]]) {
+    camera.position.set(x,y-1.3,(z1+z2)/2);
+    frame();
+    assert.equal(main.intensity,left.intensity);
+    assert.ok(main.intensity>0 && right.intensity===0);
+    assert.equal(main.distance,left.distance);
+    assert.deepEqual(main.position.toArray(),[x,y-.065,z1]);
+    assert.deepEqual(left.position.toArray(),[x,y-.065,z2]);
+  }
+  camera.position.set(-4.75,5.5,-3);
+  frame();
+  assert.equal(left.distance,1.85);
+  assert.ok(right.intensity>0 && main.intensity>left.intensity);
+  assert.equal(left.position.y,5.075);
+  assert.equal(main.position.y,6.4315-.075);
+  lighting.dispose();
+  base.dispose();
+});
+
+test('porch stays clear of the shutter, suspended channels reach the slabs and teardown restores the GLB', () => {
+  const root=new Group(), detail=new Group(), undo=[];
+  const original=new BoxGeometry(), mat=new MeshStandardMaterial();
+  root.add(detail);
+  for(const name of ['Light_Entry_Vertical_L','Light_Entry_Vertical_R','Light_Porch','Light_Kitchen']){
+    const mesh=new Mesh(original,mat);
+    mesh.name=name;
+    mesh.position.set(-1.5,1.63,6.15);
+    root.add(mesh);
+  }
+  root.updateWorldMatrix(true,true);
+  installFixtures(root,detail,undo);
+  const bounds=name=>new Box3().setFromObject(root.getObjectByName(name));
+  const close=(a,b)=>assert.ok(Math.abs(a-b)<.0001);
+  const pier=bounds('Light_Entry_Vertical_L');
+  assert.ok(pier.min.x> -1.235 && pier.max.x<-.9);
+  close(bounds('Light_Entry_Vertical_R').min.z,6.171);
+  close(bounds('Mount_Porch').max.y,3.219);
+  assert.ok(bounds('Light_Porch').min.y>2.91);
+  close(bounds('Mount_Light_Kitchen').max.y,3.32);
+  close(bounds('Mount_Light_MultiFunction').max.y,9.92);
+  for(const f of undo.reverse()) f();
+  assert.equal(root.getObjectByName('Light_Porch').geometry,original);
+  detail.traverse(o=>o.geometry?.dispose());
+  mat.dispose();
+  original.dispose();
 });

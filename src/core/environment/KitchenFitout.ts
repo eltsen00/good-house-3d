@@ -150,7 +150,7 @@ export class KitchenFitout {
     led.emissive.setHex(0xe2ffff);
     p.box(led,[x,2.182,-4.83],[.64,.014,.08]);
     const light=new PointLight(0xfff9ea,0,1.12);
-    light.position.set(x,1.64,-4.736);
+    light.position.set(x,2.12,-4.83);
     p.group.add(light);
     this.effects.push(()=>{led.emissiveIntensity=this.devices.open[key]?2:0;light.intensity=this.devices.open[key] ? .32 : 0;});
     for(const y of [.69,1.03,1.38,1.73]){
@@ -302,7 +302,7 @@ export class KitchenFitout {
       else for(let i=0;i<(offset>0?3:2);i++)p.box(led,[u+i*.008-.006,1.939,-4.917],[.004,.01+i*.005,.003]);
     }
     const light=new PointLight(0xffeac9,0,1.21);
-    light.position.set(x,1.738,-5.024);
+    light.position.set(x,1.785,-5.011);
     p.group.add(light);
     const rotor=this.batch(key);
     rotor.group.position.set(x+.391,1.941,-4.916);
@@ -325,7 +325,7 @@ export class KitchenFitout {
       p.box(steel,[x+f*.036,y+.469,z],[.086,.053,.669]);
       p.box(led,[x+f*.068,y+.45,z],[.045,.04,.638]);
       const light=new PointLight(0xffe4c8,0,1.42);
-      light.position.set(x+f*.166,y+.401,z);p.group.add(light);p.finish();
+      light.position.set(x+f*.12,y+.414,z);p.group.add(light);p.finish();
       const unit=this.batch(fan);
       unit.group.position.set(x+f*.043,y+.871,z);
       unit.box(milk,[0,0,0],[.088,.447,.447],.029);

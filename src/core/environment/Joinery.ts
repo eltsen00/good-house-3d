@@ -97,11 +97,6 @@ export function joinery(house: Object3D, parent: Group) {
     beam(graphite,.57,3.283,7.202,3.47,.114,.062);
     beam(brass,.57,3.262,7.234,3.42,.016,.009);
     for (let i=0;i<22;i++) beam(timber,-1.054+i*.154,3.232,6.58,.145,.026,1.17);
-    for (const x of [-1.5,2.05]) {
-      beam(graphite,x,1.63,6.129,.126,2.57,.058);
-      for (const sign of [-1,1]) beam(brass,x,1.63+sign*1.27,6.15,.107,.026,.063);
-    }
-    for (const sign of [-1,1]) beam(graphite,-1.45,2.58+sign*.29,6.23,.103,.036,.335);
     for (const x of [-6.86,-1.24]) beam(graphite,x,1.48,5.976,.093,2.88,.09);
     beam(graphite,-4.05,2.928,5.986,5.72,.098,.127);
     beam(brass,-4.05,2.918,6.053,5.52,.012,.013);

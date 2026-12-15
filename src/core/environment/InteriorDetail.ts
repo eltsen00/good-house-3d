@@ -6,6 +6,7 @@ import type { VillaDevices } from '../../modules/interaction/VillaDevices';
 import { softFurnishings } from './SoftFurnishings';
 import { kitchenDetail } from './KitchenDetail';
 import { KitchenFitout } from './KitchenFitout';
+import { installFixtures } from './FixtureMounts';
 import { accents } from './RoomAccents';
 
 export class InteriorDetail implements FeatureModule {
@@ -27,6 +28,7 @@ export class InteriorDetail implements FeatureModule {
       this.fitout=new KitchenFitout(this.group,this.devices,root,this.undo);
     }
     accents(root,this.group,this.undo);
+    if (root.getObjectByName('Light_Kitchen')) installFixtures(root,this.group,this.undo);
     this.curtains = new LivingCurtains(root, this.group, this.undo);
     if (this.devices) this.drapes = roomDrapes(root,this.group,this.undo);
   }
