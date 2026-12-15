@@ -2,6 +2,7 @@ import { Box3, Euler, Mesh, PerspectiveCamera, Vector3 } from 'three';
 import type { Object3D } from 'three';
 import { Capsule } from 'three/addons/math/Capsule.js';
 import { WALK_DIMENSIONS, WalkCollisionWorld } from './WalkCollisionWorld';
+import { ThirdPersonRig } from './ThirdPersonRig';
 import type { DoorBarrier } from './DoorBarrier';
 
 export interface WalkControllerOptions {
@@ -95,6 +96,22 @@ export class WalkController {
     view.addEventListener('blur', this.onBlur);
     this.document.addEventListener('visibilitychange', this.onVisibilityChange);
     this.document.addEventListener('focusin', this.onFocusIn);
+  }
+
+  private follow?: ThirdPersonRig;
+  private originalFov = 45;
+  get thirdPerson() { return this.follow; }
+
+  setThirdPerson(on: boolean) {
+    if (!this.walking || !!this.follow === on) return;
+    this.follow = on ? new ThirdPersonRig(this.world, this.capsule, this.yaw) : undefined;
+    if (on) {
+      this.originalFov = this.camera.fov;
+      this.camera.fov = Math.max(55, this.originalFov);
+      this.pitch = -.22;
+    } else this.camera.fov = this.originalFov;
+    this.camera.updateProjectionMatrix();
+    this.syncCamera();
   }
 
   get active(): boolean { return this.walking; }
@@ -201,6 +218,7 @@ export class WalkController {
   }
 
   exit(): void {
+    if (this.follow) this.setThirdPerson(false);
     this.walking = false;
     this.clearInput();
     this.grounded = false;
@@ -225,12 +243,13 @@ export class WalkController {
     // Static friction on the sloped stair colliders. Airborne players must still fall.
     if (this.grounded && horizontal === 0 && longitudinal === 0) {
       this.velocity.set(0, 0, 0);
+      if (this.follow) this.syncCamera(delta);
       return;
     }
     this.forward.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
     this.right.crossVectors(this.forward, UP);
     this.movement.copy(this.forward).multiplyScalar(longitudinal).addScaledVector(this.right, horizontal);
-    if (this.movement.lengthSq() > 0) this.movement.normalize().multiplyScalar(this.speed);
+    if (this.movement.lengthSq() > 0) this.movement.normalize().multiplyScalar(this.follow ? 1.36 : this.speed);
     this.velocity.x = this.movement.x;
     this.velocity.z = this.movement.z;
     const maxVelocity = Math.hypot(this.speed, Math.min(50, Math.abs(this.velocity.y) + this.gravity * delta));
@@ -247,7 +266,7 @@ export class WalkController {
         break;
       }
     }
-    this.syncCamera();
+    this.syncCamera(delta);
   }
 
   /** Reset stays in the current mode, clears inputs and returns to validated entry spawn. */
@@ -318,7 +337,11 @@ export class WalkController {
     if (message) this.options.onMessage?.('漫游超出可靠碰撞范围，已返回出生点。');
   }
 
-  private syncCamera(): void {
+  private syncCamera(dt = 0): void {
+    if (this.follow) {
+      this.pitch = Math.max(-1.1, Math.min(1.1, this.pitch));
+      return this.follow.update(this.camera, this.capsule, this.yaw, this.pitch, dt);
+    }
     this.camera.position.copy(this.capsule.start);
     this.camera.position.y += WALK_DIMENSIONS.eyeHeight - WALK_DIMENSIONS.radius;
     this.rotation.set(this.pitch, this.yaw, 0, 'YXZ');

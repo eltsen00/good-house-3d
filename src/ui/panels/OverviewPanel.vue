@@ -8,6 +8,9 @@ import {
   SCENE_MODE_LABELS,
 } from '@/ui/labels';
 
+import { useVillaDevices } from '@/modules/interaction/VillaDevices';
+
+const devices = useVillaDevices();
 const store = useHouseStore();
 
 function resolveProgressColor(score: number, baseColor: string): string {
@@ -127,7 +130,7 @@ const scoreItems = computed<
         <div class="hud-kpi-card">
           <div class="hud-kpi-label">居民状态</div>
           <div class="hud-kpi-value" style="font-size: 11px; line-height: 1.4">
-            {{ CHARACTER_ACTION_LABELS[store.character.currentAction] }}
+            {{ CHARACTER_ACTION_LABELS[devices.manualAction ?? store.character.currentAction] }}
           </div>
         </div>
       </div>

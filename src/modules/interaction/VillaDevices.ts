@@ -14,6 +14,7 @@ export interface VillaDevices {
   curtains: Record<string, number>;
   running: Record<string, boolean>;
   walking: boolean;
+  manualAction?: 'Walk' | 'Idle';
   hint: string;
   toggle(item: VillaItem): void;
   resetRooms(): void;
@@ -55,6 +56,7 @@ export const useVillaDevices = defineStore('villa-devices', () => {
   const lamps = ref<Record<string,boolean>>({});
   const curtains = ref<Record<string,number>>({});
   const running = ref<Record<string,boolean>>({});
+  const manualAction = ref<'Walk' | 'Idle'>();
   const walking = ref(false);
   const hint = ref('');
   function resetRooms() {
@@ -94,5 +96,5 @@ export const useVillaDevices = defineStore('villa-devices', () => {
       case 'solar': house.toggleSolarEnabled(); break;
     }
   }
-  return { open, blocked, lamps, curtains, running, walking, hint, toggle, resetRooms, resetVilla };
+  return { open, blocked, lamps, curtains, running, walking, manualAction, hint, toggle, resetRooms, resetVilla };
 });

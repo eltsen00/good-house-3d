@@ -184,12 +184,12 @@ export class VillaDoors implements FeatureModule {
 
   // Empty doorways remain usable in first person. Never look through a
   // nearer solid mesh to reach them.
-  opening(ray: Ray, limit: number): string | undefined {
+  opening(ray: Ray, limit: number, eye?: Vector3): string | undefined {
     let result: string | undefined;
     for (const leaf of this.leaves) {
       if (!leaf.progress || !ray.intersectBox(leaf.portal,this.point)) continue;
       const distance = ray.origin.distanceTo(this.point);
-      if (distance < limit) { result = leaf.key; limit = distance; }
+      if (distance < limit && (!eye || eye.distanceTo(this.point) <= 2.3)) { result = leaf.key; limit = distance; }
     }
     return result;
   }

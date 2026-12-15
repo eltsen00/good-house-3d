@@ -30,6 +30,9 @@ export class ResidentCharacter implements FeatureModule {
   private readonly actions = new Map<CharacterAction, THREE.AnimationAction>();
   private readonly skin = new Set<THREE.MeshStandardMaterial>();
   private playingAction: THREE.AnimationAction | null = null;
+  private saved?: { position: THREE.Vector3; yaw: number; visible: boolean; pickable: unknown };
+  private manualHeading = 0;
+  private manualSpeed = 0;
   private patrolDistance = 0;
   private active = false;
   private disposed = false;
@@ -85,6 +88,32 @@ export class ResidentCharacter implements FeatureModule {
     this.reset();
   }
 
+  /** Temporarily lend this single resident to navigation, preserving the patrol. */
+  drive(pose: { feet: THREE.Vector3; heading: number; speed: number; visible: boolean }): void {
+    const m = this.model;
+    if (!this.saved) {
+      this.saved = { position: m.position.clone(), yaw: m.rotation.y, visible: m.visible, pickable: m.userData.pickable };
+      m.userData.pickable = false;
+      m.rotation.y = pose.heading;
+    }
+    m.position.copy(pose.feet);
+    m.visible = pose.visible;
+    this.manualHeading = pose.heading;
+    this.manualSpeed = pose.speed;
+  }
+
+  releaseControl(): void {
+    if (!this.saved) return;
+    const m = this.model;
+    m.position.copy(this.saved.position);
+    m.rotation.y = this.saved.yaw;
+    m.visible = this.saved.visible;
+    if (this.saved.pickable === undefined) delete m.userData.pickable;
+    else m.userData.pickable = this.saved.pickable;
+    this.playingAction?.setEffectiveTimeScale(1);
+    this.saved = undefined;
+  }
+
   update(deltaSeconds: number, state: HouseState): void {
     if (!this.active || !Number.isFinite(deltaSeconds) || deltaSeconds <= 0) return;
 
@@ -92,6 +121,15 @@ export class ResidentCharacter implements FeatureModule {
     const day = daylightAt(state.comfort.sunHour);
     const bounce = THREE.MathUtils.lerp(state.smart.livingLightOn ? .15 : .01, .04, day);
     for (const mat of this.skin) mat.emissiveIntensity = bounce;
+    if (this.saved && currentAction !== 'Fall') {
+      const walking = this.manualSpeed > .05;
+      this.play(walking ? 'Walk' : 'Idle');
+      this.playingAction?.setEffectiveTimeScale(walking ? Math.max(.6, this.manualSpeed / WALK_METRES_PER_SECOND) : 1);
+      this.face(this.manualHeading, deltaSeconds);
+      this.mixer.update(deltaSeconds);
+      return;
+    }
+    this.releaseControl();
     this.play(currentAction);
 
     if (currentAction === 'Fall') {
@@ -122,6 +160,7 @@ export class ResidentCharacter implements FeatureModule {
   }
 
   reset(): void {
+    this.releaseControl();
     this.mixer.stopAllAction();
     this.playingAction = null;
     this.patrolDistance = 0;
@@ -136,6 +175,7 @@ export class ResidentCharacter implements FeatureModule {
 
   dispose(): void {
     if (this.disposed) return;
+    this.releaseControl();
     this.disposed = true;
     this.active = false;
     this.mixer.stopAllAction();

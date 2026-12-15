@@ -39,6 +39,25 @@ test('each home greeting finishes in Idle and can be replayed without a reset', 
   }
 });
 
+test('manual navigation borrows one resident, then restores the resident before a fall', t => {
+  const { store, resident, tick } = fixture(t);
+  const model=resident.model, start=model.position.clone();
+  const pose={feet:start.clone().set(-4,.055,-3),heading:1,speed:1.36,visible:false};
+  resident.drive(pose);
+  tick(.1);
+  assert.equal(resident.playingAction.getClip().name,'Walk');
+  assert.ok(model.position.equals(pose.feet));
+  assert.equal(model.userData.pickable,false);
+  assert.equal(model.visible,false);
+  assert.equal(store.character.currentAction,'Idle');
+  store.triggerFallDetection();
+  tick(.1);
+  assert.equal(resident.playingAction.getClip().name,'Fall');
+  assert.ok(model.position.equals(start));
+  assert.equal(model.userData.pickable,undefined);
+  assert.equal(model.visible,true);
+});
+
 test('a fall interrupts a greeting and holds its pose until reset', t => {
   const { store, resident, tick } = fixture(t);
   store.applySceneMode('home');

@@ -12,6 +12,9 @@ import {
   SCENE_MODES,
 } from '@/ui/labels';
 
+import { useVillaDevices } from '@/modules/interaction/VillaDevices';
+
+const devices = useVillaDevices();
 const store = useHouseStore();
 
 const physicalGradient = getColorTempGradientCss(9);
@@ -158,7 +161,7 @@ function handleCurtainInput(event: Event): void {
         <span class="hud-badge">{{ store.character.patrolEnabled ? '巡游开启' : '巡游暂停' }}</span>
       </div>
       <div class="character-line">
-        {{ CHARACTER_ACTION_LABELS[store.character.currentAction] }}
+        {{ CHARACTER_ACTION_LABELS[devices.manualAction ?? store.character.currentAction] }}
       </div>
     </div>
 

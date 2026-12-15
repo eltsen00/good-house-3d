@@ -8,6 +8,9 @@ import {
   getScoreBadgeClass,
 } from '@/ui/labels';
 
+import { useVillaDevices } from '@/modules/interaction/VillaDevices';
+
+const devices = useVillaDevices();
 const store = useHouseStore();
 
 const callStatusText = computed<string>(() => {
@@ -114,7 +117,7 @@ const callButtonText = computed<string>(() => {
         </span>
       </div>
       <div class="status-note">
-        当前骨骼动作：{{ CHARACTER_ACTION_LABELS[store.character.currentAction] }}
+        当前骨骼动作：{{ CHARACTER_ACTION_LABELS[devices.manualAction ?? store.character.currentAction] }}
       </div>
       <div class="hud-btn-grid-2">
         <button

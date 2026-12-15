@@ -130,17 +130,34 @@ export class ObjectPicker implements FeatureModule {
     return true;
   }
 
-  nearby(doors: VillaDoors) {
+  private readonly sight = new Vector3();
+
+  nearby(doors: VillaDoors, eye?: Vector3) {
     if (!this.villa || this.disposed || !this.root) return;
     const rect = this.canvas.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
     const target = this.pick(rect.left+rect.width/2,rect.top+rect.height/2);
-    const opening = doors.opening(this.raycaster.ray,Math.min(2.3,this.villa.obstruction));
+    // The reticle still aims from the lens. Ignore portals behind the
+    // resident and measure reach from the body, not the end of the boom.
+    const ray = this.raycaster.ray;
+    const advance = eye ? Math.max(0, this.sight.subVectors(eye, ray.origin).dot(ray.direction)) : 0;
+    ray.recast(advance);
+    const opening = doors.opening(ray, Math.min(2.3, this.villa.obstruction - advance), eye);
     if (opening) return villaItems.get('villa:'+opening);
     if (!target || !this.pickedHit) return;
     const item = villaItems.get(target.name);
     const distance = item?.control === 'lamp' || item?.control === 'roomLight' || item?.control === 'ac' ? 3.4 : 2.45;
-    if (this.pickedHit.distance <= distance) return item;
+    if (!eye) return this.pickedHit.distance <= distance ? item : undefined;
+    const reach = this.sight.subVectors(this.pickedHit.point, eye).length();
+    if (reach > distance || this.pickedHit.distance < advance) return;
+    // A shoulder camera can see around a corner that the resident cannot.
+    this.raycaster.set(eye, this.sight.normalize());
+    this.raycaster.far = reach;
+    this.hits.length = 0;
+    this.raycaster.intersectObjects(this.villa.candidates(), false, this.hits);
+    this.raycaster.far = Infinity;
+    const direct = this.villa.resolve(this.hits);
+    if (direct?.target === target || this.villa.obstruction >= reach - .03) return item;
   }
 
   reset(): void {

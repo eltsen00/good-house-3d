@@ -157,13 +157,16 @@ test('dining switch powers the three globes, never the brass rail or the shared 
   joinery.name = 'Dining_Joinery';
   joinery.position.set(-4.752,2.046,-1.391);
   joinery.add(bulbs, new Mesh(geometry,brass));
-  root.add(bar,joinery,new Mesh(geometry,opal));
+  const resident = new Object3D();
+  resident.name = 'Character_Resident';
+  root.add(bar,joinery,new Mesh(geometry,opal),resident);
   scene.add(root);
   const devices = { lamps:{}, curtains:{} };
   const base = new BedroomLighting(new PerspectiveCamera()), lighting = new VillaLighting(devices);
   base.init(scene,root);
   lighting.init(scene,root);
   const point = scene.children.filter(o=>o.isPointLight)[2];
+  assert.ok(point.shadow.camera.near > .384 && point.shadow.camera.near < .48);
   function frame(hour,mode='home'){
     const state = {smart:{sceneMode:mode,livingLightOn:false,lightColorTemp:3500,curtainOpenRatio:1},comfort:{sunHour:hour}};
     base.update(1/60,state);
@@ -181,6 +184,19 @@ test('dining switch powers the three globes, never the brass rail or the shared 
   frame(12);
   assert.ok(point.intensity>0);
   assert.equal(opal.emissiveIntensity,0);
+  devices.manualAction = 'Walk';
+  resident.position.set(-4.5,0,-1.4);
+  point.shadow.needsUpdate = false;
+  frame(12);
+  assert.ok(point.shadow.needsUpdate);
+  resident.position.set(4.5,0,3);
+  point.shadow.needsUpdate = false;
+  frame(12);
+  assert.ok(point.shadow.needsUpdate, 'clear the last nearby shadow');
+  point.shadow.needsUpdate = false;
+  frame(12); frame(12);
+  assert.equal(point.shadow.needsUpdate,false);
+  delete devices.manualAction;
   devices.lamps.Light_Dining=false;
   frame(21);
   assert.equal(point.intensity,0);

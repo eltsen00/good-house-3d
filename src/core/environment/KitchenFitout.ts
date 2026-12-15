@@ -193,39 +193,44 @@ export class KitchenFitout {
     const p=this.batch('Kitchen_BackCabinets');
     p.box(oak,[-4.28,.106,-5.245],[3.58,.1,.594]);
     p.box(oak,[-4.28,.524,-5.52],[3.58,.75,.04]);
-    for(let i=0;i<=6;i++)if(i!==2)p.box(oak,[-6.075+.598*i,i===1?.464:.524,-5.213],[.018,i===1?.622:.742,.583]);
+    // The basin rim reaches x=-5.626. Move both the divider and the
+    // entire left-hand drawer stack clear, including the moving trays.
+    const partition=-5.66;
+    for(let i=0;i<=6;i++)if(i!==2)p.box(oak,[i===1?partition:-6.075+.598*i,.524,-5.213],[.018,.742,.583]);
     for(const col of [0,3,4,5]){
       const x=-6.075+.598*col;
+      const width=col===0 ? partition-x-.018 : .58;
       for(let j=0;j<3;j++){
         const y=.777-.25*j;
-        const a=this.moving('Drawer_'+col+'_'+j,x+.009,-4.895,.58,y-.119,.24,0,.417);
-        a.box(sage,[.29,y,0],[.58,.239,.03]);
-        a.box(gold,[.29,y+.068,.034],[.224,.015,.044]);
-        a.box(oak,[.29,y-.088,-.278],[.54,.023,.505]);
-        for(const u of [.027,.553])a.box(oak,[u,y,-.274],[.016,.18,.52]);
-        a.box(oak,[.29,y,-.526],[.535,.18,.016]);
+        const a=this.moving('Drawer_'+col+'_'+j,x+.009,-4.895,width,y-.119,.24,0,.417);
+        a.box(sage,[width/2,y,0],[width,.239,.03]);
+        a.box(gold,[width/2,y+.068,.034],[.224,.015,.044]);
+        a.box(oak,[width/2,y-.088,-.278],[width-.04,.023,.505]);
+        for(const u of [.027,width-.027])a.box(oak,[u,y,-.274],[.016,.18,.52]);
+        a.box(oak,[width/2,y,-.526],[width-.045,.18,.016]);
         if(!j){
-          for(let i=0;i<6;i++){
-            const u=.077+i*.085;
+          for(let i=0;i<(col===0?4:6);i++){
+            const u=.064+i*.084;
             a.box(oak,[u+.038,y-.044,-.257],[.006,.087,.44]);
             for(let t=0;t<3;t++)a.box(i<3?steel:coal,[u+t*.015-.016,y-.065,-.19],[.009,.012,.248]);
           }
-        } else for(const u of [.163,.416])for(let i=0;i<4;i++) {
+        } else for(const u of col===0?[width/2]:[.163,.416])for(let i=0;i<4;i++) {
           porcelain(a,j===1?milk:blue,u,y-.076+i*.023,-.214,[[0,0],[.062,0],[.094,.027],[.108,.048],[.104,.053],[.062,.008],[0,.008]]);
         }
         a.finish();
       }
     }
-    const x=-5.472;
-    p.box(sage,[x+.593,.831,-4.9],[1.172,.114,.03]);
-    p.box(steel,[-5.119,.55,-5.196],[.052,.45,.052]);
+    const x=partition+.009, span=-4.29-x;
+    p.box(sage,[x+span/2,.831,-4.9],[span,.114,.03]);
+    // Meet the recessed drain at y=.773 without extending into the basin.
+    p.box(steel,[-5.119,.549,-5.196],[.052,.448,.052]);
     p.box(steel,[-5.119,.32,-5.364],[.052,.052,.35]);
     for(const u of [-5.29,-5.4,-4.56,-4.67])porcelain(p,u< -5?blue:milk,u,.158,-5.418,[[0,0],[.045,0],[.044,.167],[.021,.197],[.021,.235],[0,.235]]);
-    const a=this.moving('UnderSink',x,-4.89,1.18,.15,.613,0,.38);
-    a.box(sage,[.59,.46,0],[1.173,.606,.035]);
-    a.box(gold,[.59,.693,.032],[.38,.018,.05]);
-    a.box(oak,[.59,.183,-.245],[1.13,.032,.45]);
-    for(const u of [.068,.598,.828])a.box(milk,[u+.088,.307,-.18],[.194,.215,.207],.016);
+    const a=this.moving('UnderSink',x,-4.89,span,.15,.613,0,.38);
+    a.box(sage,[span/2,.46,0],[span,.606,.035]);
+    a.box(gold,[span/2,.693,.032],[.38,.018,.05]);
+    a.box(oak,[span/2,.183,-.245],[span-.05,.032,.45]);
+    for(const u of [.068,.29,.76,.99])a.box(milk,[u+.088,.307,-.18],[.194,.215,.207],.016);
     a.finish();p.finish();
   }
 

@@ -200,6 +200,25 @@ test('fridge reverses if its swept path reaches a person, then retries and reset
   assert.equal(fridge.barrier.bz,fridge.barrier.az);
 });
 
+test('the sink stays clear of the cabinet divider, drawers and their contents throughout travel', t=>{
+  const {unit,parts}=fitout(t);
+  const point=new Vector3();
+  const groups=['Fit_Kitchen_BackCabinets','Moving_Drawer_0_0','Moving_UnderSink'];
+  for(const fraction of [0,.25,.5,.75,1]){
+    for(const motion of unit.motions) motion.place(fraction);
+    parts.updateMatrixWorld(true);
+    for(const name of groups) parts.getObjectByName(name).traverse(node=>{
+      if(!node.isMesh)return;
+      const vertices=node.geometry.attributes.position;
+      for(let i=0;i<vertices.count;i++){
+        const {x,y,z}=point.fromBufferAttribute(vertices,i).applyMatrix4(node.matrixWorld);
+        if(y>Math.fround(.773) && y<.954 && z> -5.433 && z< -4.959 && x> -5.626 && x< -4.612)
+          assert.fail(name+' inside basin at '+fraction+' '+point.toArray());
+      }
+    });
+  }
+});
+
 test('all drawers and doors have unique pick targets and independent animation', t=>{
   const {unit,parts,devices,toggle,run}=fitout(t);
   for(const m of unit.motions) {

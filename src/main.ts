@@ -45,6 +45,8 @@ async function mountScene(pinia: Pinia): Promise<void> {
   const overlay = new SceneStatusOverlay(layer, {
     onRetry: () => { void scene?.retry(); },
     navigation: {
+      thirdPerson: () => scene?.sceneViewer?.thirdPerson ?? false,
+      toggleView: () => scene?.sceneViewer?.toggleThirdPerson(),
       get: () => scene?.navigationMode ?? 'orbit',
       set: (mode) => scene?.setNavigationMode(mode),
     },

@@ -162,8 +162,12 @@ export class VillaLighting implements FeatureModule {
   readonly id = 'villa-lighting';
   private readonly restore: (() => void)[] = [];
   private readonly shades = new Set<MeshStandardMaterial>();
-  private readonly lamps: { light: PointLight; previous: Vector3; active: boolean }[] = [];
+  private readonly lamps: { light: PointLight; previous: Vector3; active: boolean; nearResident?: boolean }[] = [];
   private elapsed = 0;
+  private following = false;
+  private resident?: Object3D;
+  private readonly nearbyWindows = new Set<SpotLight>();
+  private readonly residentCentre = new Vector3();
   private readonly upperPower = { value: 0 };
   private readonly roomPower = new Vector4(0,0,-1,0);
   private readonly bedroomLights = new Map<string,{ centre: Vector3; bounds: Box3 }>();
@@ -338,8 +342,9 @@ export class VillaLighting implements FeatureModule {
       const shadow = light.shadow = original.clone();
       light.castShadow = true;
       shadow.mapSize.setScalar(fixture.size);
-      // Clip the decorative metal rods surrounding the living room diffuser.
-      shadow.camera.near = i === 0 ? .85 : .1;
+      // Ignore the lamp's own globes and support in its proxy point shadow.
+      // The dining bar ends 0.384 m above the point, flowers start >0.48 m below.
+      shadow.camera.near = i === 0 ? .85 : i === 2 ? .44 : .1;
       shadow.camera.far = light.distance;
       shadow.camera.updateProjectionMatrix();
       shadow.bias = -.00012;
@@ -357,6 +362,7 @@ export class VillaLighting implements FeatureModule {
       });
     });
 
+    this.resident = root.getObjectByName('Character_Resident');
     this.prepareDiningLamp(root);
     this.addFamilyLamp(scene);
     if (this.devices) this.prepareRoomLights(root);
@@ -456,6 +462,13 @@ export class VillaLighting implements FeatureModule {
     this.elapsed += delta;
     const animate = this.elapsed >= 1 / 30 - 1e-6;
     if (animate) this.elapsed %= 1 / 30;
+    const following = !!this.devices?.manualAction;
+    const changed = following !== this.following;
+    if (following && this.resident) {
+      this.resident.getWorldPosition(this.residentCentre);
+      this.residentCentre.y += .9;
+    }
+    this.following = following;
     const mode = state.smart.sceneMode;
     const manual = mode === 'emergency' ? undefined : this.devices?.lamps;
     const family = manual?.Core_Family_Ceiling;
@@ -510,7 +523,14 @@ export class VillaLighting implements FeatureModule {
       const ceilingPower = room === 'kitchen' ? this.roomPower.x : this.roomPower.y;
       const windowPower = room === 'bedroom' && this.devices
         ? day*(.28+.72*(this.devices.curtains.Curtain_Bedroom_3F_Master ?? .8)) : daylight;
+      const off = sky.intensity === 0;
       sky.intensity = night ? ceilingPower*lamp.power : windowPower * opening.power * MathUtils.smoothstep(day,.34,.56);
+      const near = following && sky.position.distanceToSquared(this.residentCentre) < (sky.distance + 1) ** 2;
+      if (sky.intensity > 0 && (off || near !== this.nearbyWindows.has(sky) || (near && animate))) {
+        sky.shadow.needsUpdate = true;
+      }
+      if (near) this.nearbyWindows.add(sky);
+      else this.nearbyWindows.delete(sky);
     }
     this.nightPass = night;
     this.lamps.forEach((lamp, i) => {
@@ -522,11 +542,17 @@ export class VillaLighting implements FeatureModule {
       else light.intensity *= fixtures[i]!.power*automatic;
       if (i === 2 && this.diningGlass) this.diningGlass.emissiveIntensity = light.intensity;
       const active = light.intensity > 0;
-      // Only the living and entry fixtures overlap the animated resident.
-      if (active && (!previous.equals(light.position) || (i < 2 && (!lamp.active || animate)))) {
+      // Refresh only lit volumes that the resident can reach. Refresh once
+      // more on leaving a volume to clear the character's last shadow.
+      const near = following
+        ? light.position.distanceToSquared(this.residentCentre) < (light.distance + 1) ** 2
+        : i < 2;
+      if (active && (!lamp.active || !previous.equals(light.position) ||
+          near !== lamp.nearResident || (near && (animate || changed)))) {
         light.shadow.needsUpdate = true;
         previous.copy(light.position);
       }
+      lamp.nearResident = near;
       lamp.active = active;
     });
   }
@@ -541,6 +567,9 @@ export class VillaLighting implements FeatureModule {
 
   dispose(): void {
     for (const undo of this.restore.reverse()) undo();
+    this.nearbyWindows.clear();
+    this.resident = undefined;
+    this.following = false;
     this.restore.length = this.lamps.length = 0;
     this.shades.clear();
     this.bedroomLights.clear();

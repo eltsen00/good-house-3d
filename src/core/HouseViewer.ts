@@ -4,6 +4,7 @@ import {
   Scene, SRGBColorSpace, Vector3, WebGLRenderer,
 } from 'three';
 import type { FeatureModule, HouseState, PresetCameraId } from '@/types/houseState';
+import type { ResidentCharacter } from '@/modules/character/ResidentCharacter';
 import { ObjectPicker } from '@/modules/interaction/ObjectPicker';
 import { ModelLoader } from './assets/ModelLoader';
 import type { LoadedModel, ModelFormat } from './assets/ModelLoader';
@@ -330,7 +331,7 @@ export class HouseViewer {
     const time = performance.now();
     if (!activate && time < this.nextPrompt) return;
     this.nextPrompt = time+80;
-    const item = this.picker.nearby(doors);
+    const item = this.picker.nearby(doors, this.walker.thirdPerson?.eye);
     const state = this.options.readState?.();
     const action = item && state && deviceAction(item,devices,state);
     if (!action || !item || !state) { devices.hint = ''; return; }
@@ -374,6 +375,7 @@ export class HouseViewer {
   }
 
   private clearModules(): void {
+    this.releaseResident();
     if (this.devices) this.devices.walking = false;
     this.devices = undefined;
     this.doors = undefined;
@@ -470,6 +472,28 @@ export class HouseViewer {
     this.reconcileLoop();
   }
 
+  private get resident() { return this.modules.get('character') as ResidentCharacter | undefined; }
+  get thirdPerson() { return !!this.walker.thirdPerson; }
+
+  toggleThirdPerson(): void {
+    const state = this.options.readState?.();
+    if (!this.resident?.drive) throw new Error('住户模型尚未就绪，请先使用第一人称漫游。');
+    if (state?.safety.fallDetected || state?.character.currentAction === 'Fall') {
+      throw new Error('请先恢复住户站立状态，再进入第三人称。');
+    }
+    if (!this.walker.active) this.setNavigationMode('walk');
+    this.walker.setThirdPerson(!this.thirdPerson);
+    if (!this.thirdPerson) this.releaseResident();
+    this.nextPrompt = 0;
+    this.canvas.focus({ preventScroll: true });
+    this.options.onNavigationMode?.('walk');
+  }
+
+  private releaseResident() {
+    this.resident?.releaseControl?.();
+    if (this.devices) this.devices.manualAction = undefined;
+  }
+
   setNavigationMode(mode: 'orbit' | 'walk'): void {
     this.assertAlive();
     if (mode === 'walk') {
@@ -501,7 +525,7 @@ export class HouseViewer {
         this.canvas.focus({ preventScroll: true });
         this.options.onNavigationMode?.('walk');
         this.options.onNavigationMessage?.(this.devices
-          ? 'WASD 移动，左键拖动环顾，对准门或设备按 E 操作，Esc 返回。'
+          ? 'WASD 移动，左键拖动环顾，V 切换视角，E 操作，Esc 返回。'
           : 'WASD 移动，左键拖动环顾，Esc 返回。');
       } catch (error) {
         this.walker.exit();
@@ -516,6 +540,7 @@ export class HouseViewer {
   private leaveWalk(): void {
     if (!this.walker?.active) return;
     if (this.devices) { this.devices.walking = false; this.devices.hint = ''; }
+    this.releaseResident();
     this.walker.exit();
     if (this.orbitBeforeWalk && !this.disposed) this.rig.goToPose(this.orbitBeforeWalk, 0);
     this.orbitBeforeWalk = null;
@@ -688,6 +713,17 @@ export class HouseViewer {
       const state = this.options.readState?.();
       const lighting=state && this.modules.has('villa-lighting')
         ? this.lightingTime.sample(state,deltaSeconds,this.reducedMotion.matches) : state;
+      if (this.thirdPerson && (state?.safety.fallDetected || state?.character.currentAction === 'Fall')) {
+        this.leaveWalk();
+      }
+      if (this.walker.active) {
+        this.walker.update(deltaSeconds);
+        const pose = this.walker.thirdPerson;
+        if (pose) {
+          this.resident?.drive(pose);
+          if (this.devices) this.devices.manualAction = pose.speed > .05 ? 'Walk' : 'Idle';
+        }
+      }
       let roomCut: PresetCameraId | null = null;
       if (state) {
         const next = state.activePresetCamera;
@@ -706,7 +742,7 @@ export class HouseViewer {
           module.update(deltaSeconds,lighting && lightModules.has(module.id) ? lighting : state);
         }
       } else this.picker.refresh();
-      if (this.walker.active) { this.walker.update(deltaSeconds); this.checkInteraction(false); }
+      if (this.walker.active) this.checkInteraction(false);
       else this.rig.update(deltaSeconds);
       if (lighting) this.glass?.render(this.renderer,this.scene,this.camera,lighting.comfort.sunHour,lighting.smart.sceneMode);
       if (this.contacts) {

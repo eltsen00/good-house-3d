@@ -4,8 +4,7 @@
  * 它只做三件事：
  * 1. 在加载/降级/失败时给出可读提示，避免“黑屏但没人知道为什么”；
  * 2. 失败时提供重试入口；
- * 3. 提供一个漫游开关（WASD），因为 `HouseState` 契约里没有相机模式字段，
- *    按契约注释这属于技术相机模式，不进 Store。
+ * 3. 提供漫游开关和第一、第三人称切换，保持相机模式独立于 HouseState。
  *
  * 样式全部走内联属性并优先复用 HUD 的 CSS 变量，既不新增全局样式文件，
  * 也不依赖成员 C 的样式表。
@@ -13,6 +12,8 @@
 import type { ScenePhase } from './HouseScene';
 
 export interface NavigationControl {
+  thirdPerson?(): boolean;
+  toggleView?(): void;
   get(): 'orbit' | 'walk';
   set(mode: 'orbit' | 'walk'): void;
 }
@@ -42,6 +43,7 @@ export class SceneStatusOverlay {
   private readonly title: HTMLParagraphElement;
   private readonly detail: HTMLParagraphElement;
   private readonly retryButton: HTMLButtonElement;
+  private readonly viewButton: HTMLButtonElement;
   private readonly walkButton: HTMLButtonElement;
   private readonly options: SceneStatusOverlayOptions;
   private cardTimer: ReturnType<typeof setTimeout> | null = null;
@@ -109,15 +111,20 @@ export class SceneStatusOverlay {
       cursor: 'pointer',
       pointerEvents: 'auto',
     });
+    this.viewButton = this.walkButton.cloneNode(false) as HTMLButtonElement;
+    this.viewButton.style.bottom = '60px';
+    this.viewButton.addEventListener('click', () => this.toggleView());
     this.walkButton.addEventListener('click', () => this.toggleNavigation());
     document.addEventListener('keydown', this.onKeyDown);
 
     this.card.append(this.title, this.detail, this.retryButton);
-    this.root.append(this.card, this.walkButton);
+    this.root.append(this.card, this.walkButton, this.viewButton);
     parent.append(this.root);
   }
 
   setPhase(phase: ScenePhase, detail?: string): void {
+    this.viewButton.style.display = this.options.navigation.toggleView &&
+      (phase === 'ready' || phase === 'degraded') ? 'block' : 'none';
     if (phase === 'ready') {
       this.hideCard();
       this.walkButton.style.display = 'block';
@@ -156,11 +163,26 @@ export class SceneStatusOverlay {
   }
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
+    if (event.code === 'KeyV' && !event.defaultPrevented && !event.repeat &&
+        !event.altKey && !event.ctrlKey && !event.metaKey && this.viewButton.style.display === 'block' &&
+        !(event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.closest('input, textarea, select')))) {
+      event.preventDefault();
+      this.toggleView();
+    }
     // The walk controller handles Escape on the canvas. Also allow exit after using the HUD.
     if (event.key === 'Escape' && !event.defaultPrevented && this.options.navigation.get() === 'walk') {
       this.options.navigation.set('orbit');
     }
   };
+
+  private toggleView() {
+    try {
+      this.options.navigation.toggleView?.();
+      this.syncWalkLabel();
+    } catch (error) {
+      this.showCard('无法切换视角', error instanceof Error ? error.message : String(error), { autoHideMs: 3800 });
+    }
+  }
 
   private toggleNavigation(): void {
     const target = this.options.navigation.get() === 'walk' ? 'orbit' : 'walk';
@@ -175,6 +197,7 @@ export class SceneStatusOverlay {
   syncWalkLabel(mode = this.options.navigation.get()): void {
     if (mode === 'orbit' && this.walkButton.getAttribute('aria-pressed') === 'true' &&
         this.title.textContent === '提示') this.hideCard();
+    this.viewButton.textContent = this.options.navigation.thirdPerson?.() ? '第一人称 (V)' : '第三人称 (V)';
     this.walkButton.setAttribute('aria-pressed', String(mode === 'walk'));
     this.walkButton.textContent = mode === 'walk'
       ? '退出漫游 (Esc)'

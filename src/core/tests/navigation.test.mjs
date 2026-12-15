@@ -77,6 +77,51 @@ function harness(model = fixture(), options = {}) {
   const advance = (seconds, dt = 1 / 60) => { for (let i = 0; i < Math.round(seconds / dt); i += 1) walk.update(dt); };
   return { walk, camera, canvas, document, window, messages, enter, key, advance };
 }
+test('third person follows the capsule, keeps movement speed and restores first person in place', () => {
+  const { walk, camera, enter, key, advance } = harness();
+  enter();
+  const start = camera.position.clone();
+  walk.setThirdPerson(true);
+  assert.ok(walk.thirdPerson.visible && camera.position.z > start.z + 2);
+  assert.ok(camera.fov > 45);
+  key('KeyW'); advance(1); key('KeyW', 'keyup');
+  near(walk.thirdPerson.feet.z, start.z - 1.36);
+  near(walk.thirdPerson.speed, 1.36);
+  advance(.1);
+  assert.equal(walk.thirdPerson.speed, 0);
+  const eye = walk.thirdPerson.eye.clone();
+  walk.setThirdPerson(false);
+  near(camera.position.distanceTo(eye), 0);
+  assert.equal(camera.fov,45);
+  walk.setThirdPerson(true);
+  walk.exit();
+  assert.equal(walk.thirdPerson,undefined);
+  assert.equal(camera.fov,45);
+  walk.dispose();
+});
+
+test('follow camera retracts at a thin wall and responds to a moving door even while idle', async () => {
+  const { DoorBarrier } = await server.ssrLoadModule('/src/core/navigation/DoorBarrier.ts');
+  const root = fixture();
+  block(root,[4,3,.01],[0,1.5,1.8]);
+  const { walk, camera, enter, advance } = harness(root);
+  const door = new DoorBarrier();
+  Object.assign(door, {ax:2,bx:4,az:.5,bz:.5,top:2.2});
+  walk.installDoors([], [door]);
+  enter(new Vector3(0,0,0));
+  walk.setThirdPerson(true);
+  assert.ok(camera.position.z > 1 && camera.position.z < 1.7);
+  door.ax = -1;
+  walk.update(1/60);
+  assert.ok(camera.position.z < .4 && !walk.thirdPerson.visible);
+  door.ax = 2;
+  walk.update(1/60);
+  assert.ok(camera.position.z < 1);
+  advance(1);
+  assert.ok(camera.position.z > 1 && camera.position.z < 1.7 && walk.thirdPerson.visible);
+  walk.dispose();
+});
+
 function near(actual, expected, epsilon = 0.003) { assert.ok(Math.abs(actual - expected) < epsilon, `${actual} != ${expected}`); }
 
 test('high speed and huge delta cannot tunnel through a thin wall (either side)', () => {
