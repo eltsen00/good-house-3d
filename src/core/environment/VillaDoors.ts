@@ -1,0 +1,187 @@
+import { Box3, Group, Mesh, Vector3 } from 'three';
+import { omitParts } from './InteriorParts';
+import type { Object3D, Scene, Ray } from 'three';
+import type { FeatureModule } from '../../types/houseState';
+import { DoorBarrier } from '../navigation/DoorBarrier';
+import type { WalkController } from '../navigation/WalkController';
+import { startsOpen } from '../../modules/interaction/VillaDevices';
+import type { VillaDevices } from '../../modules/interaction/VillaDevices';
+
+// The export parks the sliding leaves beside the jambs. Each value is the
+// measured translation from the stock (open) position to the closed stop.
+const slides: Record<string, number> = {
+  Door_Bedroom_1F_Senior: -1.028, Door_Bedroom_2F_A: 1.026, Door_Bedroom_2F_B: -1.028,
+  Door_Bedroom_2F_C: 1.026, Door_Bedroom_3F_Master: 1.026, Door_Bedroom_3F_Guest: -1.028,
+  Door_Bath_East: -.946, Door_Bath_West: -.946, Door_Bath_Main: -.946, Door_Bath_Senior: .788,
+  Door_Garage_Internal: 1.035, Door_Senior_Suite: 1.07,
+};
+const hinge = 'Entry_Door', shutter = 'Garage_Door_Main';
+
+class Leaf {
+  readonly group = new Group();
+  readonly barrier = new DoorBarrier();
+  readonly portal = new Box3();
+  readonly original = new Box3();
+  readonly centre = new Vector3();
+  readonly size = new Vector3();
+  private readonly alongZ: boolean;
+  private readonly split = new Group();
+  private readonly localX = new Vector3();
+  progress: number;
+
+  constructor(readonly key: string, root: Object3D, panel: Object3D, undo: (()=>void)[]) {
+    const extra = key === hinge ? ['Entry_Door_Glass','Entry_Detail'] : key === shutter ? ['Garage_Door_Slats'] : [];
+    const bounds = new Box3().setFromObject(panel);
+    bounds.getCenter(this.centre);
+    bounds.getSize(this.size);
+    this.alongZ = this.size.z > this.size.x;
+    if (key === hinge) this.centre.set(-.786,this.centre.y,bounds.max.z);
+    if (key === shutter) this.centre.y = bounds.max.y;
+    this.group.name = 'Moving_' + key;
+    this.group.position.copy(this.centre);
+    root.add(this.group);
+    for (const name of [key,...extra]) {
+      const node = root.getObjectByName(name);
+      if (!node?.parent) continue;
+      const parent = node.parent;
+      this.original.expandByObject(node);
+      this.group.attach(node);
+      undo.push(() => parent.attach(node));
+    }
+    this.original.expandByScalar(.004);
+    if (key === 'Door_Bath_Senior') {
+      // Separate the two overlapping, rigid wood panels at their track
+      // depth. Keep the handle attached to the leading panel.
+      const wood = panel.children.find(child => child instanceof Mesh && child.material.name === 'Natural Oak');
+      if (wood instanceof Mesh) {
+        const back = wood.clone();
+        back.name = '';
+        wood.parent!.add(back);
+        back.updateWorldMatrix(true,false);
+        omitParts(back,undo,box=>box.min.z> -2.49);
+        omitParts(wood,undo,box=>box.min.z< -2.49);
+        panel.add(this.split);
+        this.split.attach(back);
+        panel.getWorldPosition(this.localX);
+        this.localX.x += 1;
+        panel.worldToLocal(this.localX);
+        undo.push(()=>{ this.split.removeFromParent(); this.split.clear(); });
+      }
+    }
+    this.group.userData.deviceKey = key;
+    this.place(0);
+    this.portal.min.set(Math.min(this.barrier.ax,this.barrier.bx), this.barrier.bottom, Math.min(this.barrier.az,this.barrier.bz));
+    this.portal.max.set(Math.max(this.barrier.ax,this.barrier.bx), this.barrier.top, Math.max(this.barrier.az,this.barrier.bz));
+    this.portal.expandByScalar(.025);
+    this.progress = Number(startsOpen(key));
+    this.place(this.progress);
+  }
+
+  place(progress: number): void {
+    const t = progress*progress*(3-2*progress);
+    const { group, centre, size, barrier: b, key } = this;
+    group.position.copy(centre);
+    b.top = centre.y + size.y/2;
+    b.bottom = b.top - size.y;
+    if (key === hinge) {
+      const angle = -(1-t)*Math.PI/2;
+      group.rotation.y = angle;
+      // The pivot sits in the left reveal, offset from the panel centreline.
+      b.ax = centre.x + .112*Math.cos(angle); b.az = centre.z - .112*Math.sin(angle);
+      b.bx = b.ax - size.z*Math.sin(angle);
+      b.bz = b.az - size.z*Math.cos(angle);
+      b.half = .073;
+    } else if (key === shutter) {
+      group.scale.y = 1 - .93*t;
+      b.top = centre.y;
+      b.bottom = centre.y - size.y*group.scale.y;
+      b.ax = centre.x-size.x/2; b.bx = centre.x+size.x/2;
+      b.az = b.bz = centre.z; b.half = .079;
+    } else {
+      const shift = (1-t)*slides[key]!;
+      if (this.alongZ) group.position.z += shift;
+      else group.position.x += shift;
+      const extension = key === 'Door_Bath_Senior' ? .226*(1-t) : 0;
+      if (key === 'Door_Bath_Senior') {
+        group.position.x += extension;
+        // Door parents can carry the exporter's coordinate conversion.
+        this.split.position.copy(this.localX).multiplyScalar(-2*extension);
+      }
+      const x = this.alongZ ? 0 : size.x/2+extension;
+      const z = this.alongZ ? size.z/2 : 0;
+      b.ax = group.position.x-extension-x; b.bx = group.position.x-extension+x;
+      b.az = group.position.z-z; b.bz = group.position.z+z;
+      b.half = Math.min(size.x,size.z)/2;
+    }
+  }
+
+}
+
+export class VillaDoors implements FeatureModule {
+  readonly id = 'villa-doors';
+  readonly leaves: Leaf[] = [];
+  private readonly undo: (()=>void)[] = [];
+  private readonly point = new Vector3();
+
+  constructor(private readonly devices: VillaDevices, private readonly walker: WalkController) {}
+
+  init(_scene: Scene, root: Object3D) {
+    root.updateWorldMatrix(true,true);
+    for (const key of [hinge,shutter,...Object.keys(slides)]) {
+      const panel = root.getObjectByName(key);
+      if (panel) this.leaves.push(new Leaf(key, root, panel, this.undo));
+    }
+    this.walker.installDoors(this.leaves.map(d=>d.original),this.leaves.map(d=>d.barrier));
+  }
+
+  // Empty doorways remain usable in first person. Never look through a
+  // nearer solid mesh to reach them.
+  opening(ray: Ray, limit: number): string | undefined {
+    let result: string | undefined;
+    for (const leaf of this.leaves) {
+      if (!leaf.progress || !ray.intersectBox(leaf.portal,this.point)) continue;
+      const distance = ray.origin.distanceTo(this.point);
+      if (distance < limit) { result = leaf.key; limit = distance; }
+    }
+    return result;
+  }
+
+  update(delta: number) {
+    const body = this.walker.body;
+    for (const leaf of this.leaves) {
+      const key = leaf.key;
+      const target = Number(this.devices.open[key] ?? startsOpen(key));
+      if (target === leaf.progress) continue;
+      const step = Math.min(.1,delta)/(key===shutter ? 1.65 : .78);
+      const next = target ? Math.min(1,leaf.progress+step) : Math.max(0,leaf.progress-step);
+      // Sample the swept path in small increments even on a slow frame.
+      const count = body ? Math.max(1,Math.ceil(Math.abs(next-leaf.progress)*120)) : 1;
+      let blocked = false;
+      for (let i=1; i<=count; i++) {
+        leaf.place(leaf.progress+(next-leaf.progress)*i/count);
+        if (body && leaf.barrier.contact(body,undefined,-.0001)) { blocked = true; break; }
+      }
+      if (blocked) {
+        leaf.place(leaf.progress);
+        this.devices.open[key] = !target;
+        this.devices.blocked[key] = true;
+      } else {
+        leaf.progress = next;
+      }
+    }
+  }
+
+  reset() {
+    for (const leaf of this.leaves) {
+      leaf.progress = Number(startsOpen(leaf.key));
+      leaf.place(leaf.progress);
+    }
+  }
+
+  dispose() {
+    for (const leaf of this.leaves) leaf.place(leaf.key===shutter ? 0 : 1);
+    for (const restore of this.undo.reverse()) restore();
+    for (const leaf of this.leaves) leaf.group.removeFromParent();
+    this.undo.length = this.leaves.length = 0;
+  }
+}

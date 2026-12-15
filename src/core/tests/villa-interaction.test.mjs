@@ -1,0 +1,123 @@
+import assert from 'node:assert/strict';
+import { after, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { createServer } from 'vite';
+import { BoxGeometry, Group, Mesh, MeshStandardMaterial, Vector3 } from 'three';
+
+const server = await createServer({
+  root: fileURLToPath(new URL('../../../', import.meta.url)), configFile: false, appType: 'custom',
+  server: { middlewareMode: true, watch: null, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true },
+});
+after(() => server.close());
+const { byNode, villaItems } = await server.ssrLoadModule('/src/modules/interaction/VillaCatalog.ts');
+const { VillaPicking } = await server.ssrLoadModule('/src/modules/interaction/VillaPicking.ts');
+const { LivingCurtains } = await server.ssrLoadModule('/src/core/environment/LivingCurtains.ts');
+
+function fixture(t) {
+  const root = new Group();
+  const picker = new VillaPicking(root);
+  const geometry = new BoxGeometry();
+  function hit(name, x = 0, y = 0, z = 0) {
+    const object = new Mesh(geometry, new MeshStandardMaterial());
+    object.name = name;
+    root.add(object);
+    return { object, point: new Vector3(x, y, z) };
+  }
+  t.after(() => {
+    picker.dispose();
+    geometry.dispose();
+    root.traverse(node => node.material?.dispose());
+  });
+  return { root, hit, picker, pick: (...hits) => picker.resolve(hits)?.target };
+}
+
+test('stacks, cushions and seat share one identity without selecting unrelated furniture', t => {
+  const { hit, pick } = fixture(t);
+  const sofa = pick(hit('Living_Sofa_Main_1_Curated'));
+  assert.equal(sofa.name, 'villa:Living_Sofa_Main_1_Curated');
+  assert.equal(pick(hit('Core_Living_Cushions')), sofa);
+  assert.equal(pick(hit('Living_Sofa_Main_1')), sofa);
+  assert.notEqual(pick(hit('Living_CoffeeTable_Curated')), sofa);
+  assert.equal(pick(hit('Living_Joinery', 4.4, 1.3, -.4)).name, 'villa:Living_TV');
+  assert.equal(pick(hit('Living_Joinery', 6.7, .5, 1.6)).name, 'villa:Sideboard');
+  assert.equal(sofa.parent, null);
+});
+
+test('one material batch resolves to distinct kitchen items at the actual hit point', t => {
+  const { hit, pick } = fixture(t);
+  for (const [x, y, id] of [[-5.1,1.1,'Tap'],[-5.1,.9,'Sink'],[-3.4,1,'Kitchen_Stove']]) {
+    assert.equal(pick(hit('Core_KitchenDetail', x, y, -5.2)).name, 'villa:' + id);
+  }
+  hit('Kitchen_Fridge');
+  assert.equal(pick(hit('Kitchen_Millwork', -6.5, 1, -5)).name, 'villa:Kitchen_Fridge');
+});
+
+test('opaque walls block picks, glass passes to visible items and frames take priority', t => {
+  const { hit, pick, picker } = fixture(t);
+  const glass = hit('Window_LivingRoom_Glass');
+  Object.assign(glass.object.material, { name: 'Smoked Blue Glass', transparent: true, opacity: .2 });
+  const tv = hit('Living_TV'), wall = hit('Wall'), frame = hit('Window_LivingRoom_Sliding');
+  assert.equal(pick(wall, tv), undefined);
+  assert.equal(pick(glass, tv), pick(tv));
+  assert.equal(pick(glass, wall, tv), pick(frame));
+  assert.equal(pick(frame, tv), pick(frame));
+  assert.equal(pick(hit('Core_LivingCurtain'), frame).name, 'villa:Curtain_LivingRoom');
+  const hidden = hit('Furniture');
+  hidden.object.visible = false;
+  const airflow = hit('Comfort_Airflow'), collider = hit('WalkObstacles');
+  for (const h of [hidden, airflow, collider]) assert.ok(!picker.candidates().includes(h.object));
+});
+
+test('east elevations and planter batches resolve local frames instead of spanning rooms', t => {
+  const { pick, hit } = fixture(t);
+  const bedroom = pick(hit('Window_East_1', 7.25, 1.3, -2));
+  assert.equal(bedroom.name, 'villa:Window_Bedroom_1F_Senior');
+  assert.ok(bedroom.scale.z < 2.5);
+  assert.equal(pick(hit('Window_East_2', 7.25, 5, .8)).name, 'villa:Window_Narrow_2');
+  assert.equal(pick(hit('Window_East_2', 7.25, 5, 3)).name, 'villa:Window_East_2');
+  assert.equal(pick(hit('FlowerBoxes_Site_Root', 6, .6, 6.3)).name, 'villa:Planter_Window');
+  assert.equal(pick(hit('Bath_Vanity_Senior', .36, 1.61, -3.2)).name, 'villa:Bath_Mirror_Senior');
+  assert.equal(pick(hit('Bath_Vanity_Senior', .8, .9, -3.2)).name, 'villa:Bath_Vanity_Senior');
+});
+
+test('only the living devices expose the shared comfort and smart controls', () => {
+  for (const [control, source] of [['window','Window_LivingRoom_Frame'],['lamp','Light_LivingRoom'],['curtain','Curtain_LivingRoom']]) {
+    assert.deepEqual([...villaItems.values()].filter(item => item.control === control).map(item => item.source), [source]);
+  }
+  assert.equal(byNode.get('Core_Family_Ceiling').control, 'roomLight');
+  assert.equal(byNode.get('Curtain_Floor_03').control, 'drape');
+  for (const key of ['Window_FamilyRoom_Glass','Window_MasterSuite_Frame']) {
+    assert.ok(byNode.has(key));
+    assert.equal(byNode.get(key).control, undefined);
+  }
+});
+
+test('cloth closes across the centre, opens symmetrically, retains the rail and restores the GLB', t => {
+  const { root, hit } = fixture(t);
+  const group = new Group(), parent = new Group(), undo = [];
+  group.name = 'Curtain_LivingRoom';
+  const cloth = hit('fabric').object, rail = hit('track').object;
+  cloth.material.name = 'Ivory Linen';
+  group.add(cloth, rail);
+  root.add(group, parent);
+  const curtains = new LivingCurtains(root, parent, undo);
+  const [left, right] = parent.children;
+  const gap = () => right.geometry.boundingBox.min.x - left.geometry.boundingBox.max.x;
+  const initial = gap();
+  assert.equal(cloth.visible, false);
+  assert.ok(rail.visible && initial > 3);
+  curtains.update(.1, 0);
+  assert.ok(gap() < initial && gap() > 0);
+  curtains.update(1, 0);
+  assert.ok(gap() <= 0);
+  curtains.update(1, 1);
+  assert.ok(gap() > initial);
+  const version = left.geometry.attributes.position.version;
+  curtains.update(.1, 1);
+  assert.equal(left.geometry.attributes.position.version, version);
+  curtains.update(1, .75);
+  assert.equal(gap(), initial);
+  undo.forEach(restore => restore());
+  assert.ok(cloth.visible && rail.visible);
+  parent.children.forEach(sheet => sheet.geometry.dispose());
+});

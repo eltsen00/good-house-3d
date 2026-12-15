@@ -1,0 +1,147 @@
+import assert from 'node:assert/strict';
+import { after, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { createServer } from 'vite';
+import {
+  BoxGeometry, Mesh, MeshStandardMaterial, Object3D, PerspectiveCamera, Scene, ShaderLib, Texture,
+} from 'three';
+
+const server = await createServer({
+  root: fileURLToPath(new URL('../../../', import.meta.url)), configFile: false, appType: 'custom',
+  server: { middlewareMode: true, watch: null, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true },
+});
+after(() => server.close());
+const { VillaLighting } = await server.ssrLoadModule('/src/core/environment/VillaLighting.ts');
+const { BathroomMirrors } = await server.ssrLoadModule('/src/core/environment/BathroomMirrors.ts');
+const { BedroomLighting } = await server.ssrLoadModule('/src/modules/character/BedroomLighting.ts');
+const { InteriorShading } = await server.ssrLoadModule('/src/modules/character/InteriorShading.ts');
+
+test('villa fixture and window shadows respect daylight, manual control, relocation and teardown', () => {
+  const scene = new Scene(), root = new Object3D(), camera = new PerspectiveCamera();
+  root.userData.bedroomLights = [1,9,0, 0,8,0, 2,8,0];
+  root.userData.bedroomBounds = [-3,7,-3, 3,10,3];
+  const tv = new MeshStandardMaterial({ name: 'Television Screen', emissive: 0x29646d });
+  const screen = new Mesh(new BoxGeometry(), tv);
+  const detail = new Texture();
+  const skin = new MeshStandardMaterial({ name: 'Bodymat', normalMap: detail, emissiveMap: detail });
+  root.add(new Mesh(screen.geometry, skin));
+  const glass = new Mesh(screen.geometry, new MeshStandardMaterial({ transparent: true }));
+  root.add(screen, glass);
+  scene.add(root);
+  const base = new BedroomLighting(camera);
+  base.init(scene, root);
+  const points = scene.children.filter(o => o.isPointLight);
+  const initial = points.map(o => o.shadow);
+  const lighting = new VillaLighting();
+  lighting.init(scene, root);
+  const windows = scene.children.filter(o => o.isSpotLight);
+  const frame = (hour, livingLightOn, sceneMode='home', curtainOpenRatio=1) => {
+    const state = { smart: { sceneMode, livingLightOn, lightColorTemp: 3500, curtainOpenRatio },
+      comfort: { sunHour: hour } };
+    base.update(1/60, state);
+    lighting.update(1/60, state);
+  };
+  assert.equal(tv.emissiveIntensity, 0);
+  assert.equal(skin.emissiveMap, null);
+  assert.equal(skin.normalMap, null);
+  assert.ok(screen.castShadow && screen.receiveShadow && !glass.castShadow);
+  assert.equal(points.length, 7);
+  assert.ok(points.every(p => p.castShadow && !p.shadow.autoUpdate));
+  frame(12,false);
+  assert.ok(points.every(p => p.intensity === 0));
+  assert.equal(windows.length, 3);
+  const byDay = windows.map(light => light.position.clone());
+  const fixture = scene.getObjectByName('Core_Family_Ceiling');
+  const shade = fixture.children.find(part => part.material.emissive.getHex() !== 0).material;
+  assert.equal(shade.emissiveIntensity, 0);
+  const open = windows[0].intensity;
+  frame(12,true,'home',0);
+  assert.ok(points[0].intensity > 0 && windows[0].intensity < open);
+  frame(21,false);
+  assert.equal(windows[0].intensity, 0);
+  assert.ok(shade.emissiveIntensity > 0);
+  for (const ceiling of windows.slice(1)) {
+    assert.ok(ceiling.castShadow && ceiling.intensity > 0 && ceiling.shadow.needsUpdate);
+    assert.ok(ceiling.position.y > 6 && ceiling.position.y > ceiling.target.position.y);
+  }
+  assert.equal(windows[1].position.x,fixture.position.x);
+  assert.equal(windows[1].position.z,fixture.position.z);
+  assert.ok(!points[0].intensity && points[3].intensity > 0);
+  const kitchen = points[3].intensity;
+  points[3].shadow.needsUpdate = false;
+  points[4].shadow.needsUpdate = false;
+  camera.position.set(0,8,0);
+  frame(21,true);
+  assert.equal(points[3].intensity, kitchen);
+  assert.equal(points[3].shadow.needsUpdate, false);
+  assert.ok(points[4].intensity > 0 && points[4].shadow.needsUpdate);
+  frame(21,false,'sleep');
+  assert.ok(!points[4].intensity && points[5].intensity > 0);
+  assert.ok(windows.every(p => !p.intensity));
+  assert.equal(shade.emissiveIntensity, 0);
+  frame(21,false,'away');
+  assert.ok(windows.every(p => !p.intensity));
+  frame(12,false,'emergency');
+  assert.ok(points[3].intensity > 0);
+  assert.ok(shade.emissiveIntensity > 0);
+  frame(12,false);
+  assert.ok(windows.every((p,i) => p.position.equals(byDay[i]) && p.intensity > 0));
+  assert.equal(scene.children.filter(o => o.isSpotLight).length,3);
+  lighting.dispose();
+  assert.ok(!screen.castShadow && !screen.receiveShadow);
+  assert.equal(tv.emissiveIntensity, 1);
+  assert.equal(skin.emissiveMap, detail);
+  assert.equal(skin.normalMap, detail);
+  assert.ok(points.every((o,i) => o.shadow === initial[i] && !o.castShadow));
+  assert.ok(windows.every(o => !o.parent && !o.target.parent));
+  assert.equal(fixture.parent,null);
+  base.dispose();
+});
+
+test('four vanities share one front-facing mirror, hidden outside the bathrooms and removed on teardown', () => {
+  const root = new Object3D(), scene = new Scene(), camera = new PerspectiveCamera();
+  for (const name of ['Senior','West','East','Main']) {
+    const vanity = new Object3D();
+    vanity.name = 'Bath_Vanity_' + name;
+    root.add(vanity);
+  }
+  const mirrors = new BathroomMirrors(camera);
+  mirrors.init(scene,root);
+  const mirror = scene.getObjectByName('Core_VanityMirror');
+  assert.equal(scene.children.length,1);
+  for (const [x,y,z,expected] of [[1.7,1.6,-3.4,.3655],[-6.4,5.2,1.3,-4.9565],
+    [-4.18,5.2,1.6,-2.5415],[-6.25,8.52,2.1,-4.3925]]) {
+    camera.position.set(x,y,z);
+    mirrors.update();
+    assert.ok(mirror.visible && mirror.position.x===expected);
+    assert.ok(Math.sign(x-expected)===Math.sign(mirror.rotation.y));
+  }
+  camera.position.set(3.5,5.2,1.8);
+  mirrors.update();
+  assert.equal(mirror.visible,false);
+  let released = false;
+  mirror.getRenderTarget().addEventListener('dispose',()=>{released=true;});
+  mirrors.dispose();
+  assert.ok(!mirror.parent && released);
+});
+
+test('actual interior shader keeps joint contacts but drops old wall pools and shares packed glTF samplers', () => {
+  const root = new Object3D(), scene = new Scene();
+  const packed = new Texture();
+  const mat = new MeshStandardMaterial({ metalnessMap: packed, roughnessMap: packed });
+  root.add(new Mesh(new BoxGeometry(), mat));
+  const original = mat.onBeforeCompile;
+  const field = new InteriorShading(new Texture(), root);
+  field.init(scene, root);
+  const lighting = new VillaLighting();
+  lighting.init(scene, root);
+  const shader = { fragmentShader: ShaderLib.standard.fragmentShader, uniforms: {} };
+  mat.onBeforeCompile(shader, {});
+  assert.match(shader.fragmentShader, /groundContact\(p,villaContacts/);
+  assert.doesNotMatch(shader.fragmentShader, /float strip = villaStrip/);
+  assert.match(shader.fragmentShader, /roughnessMap, vMetalnessMapUv/);
+  assert.equal(shader.fragmentShader.match(/#include <aomap_fragment>/g)?.length, 1);
+  lighting.dispose();
+  field.dispose();
+  assert.equal(mat.onBeforeCompile, original);
+});

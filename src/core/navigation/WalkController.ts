@@ -1,9 +1,11 @@
-import { Euler, Mesh, PerspectiveCamera, Vector3 } from 'three';
+import { Box3, Euler, Mesh, PerspectiveCamera, Vector3 } from 'three';
 import type { Object3D } from 'three';
 import { Capsule } from 'three/addons/math/Capsule.js';
 import { WALK_DIMENSIONS, WalkCollisionWorld } from './WalkCollisionWorld';
+import type { DoorBarrier } from './DoorBarrier';
 
 export interface WalkControllerOptions {
+  onInteract?: () => void;
   onMessage?: (message: string) => void;
   /** Escape requests a mode change; the viewer owns Orbit restoration and calls exit(). */
   onExitRequested?: () => void;
@@ -96,6 +98,24 @@ export class WalkController {
   }
 
   get active(): boolean { return this.walking; }
+  get body(): Capsule | null { return this.walking ? this.capsule : null; }
+  installDoors(originals: Box3[], doors: DoorBarrier[]): void {
+    this.world.replaceObstacles(originals.map(original => ({ original })));
+    this.world.doors = doors;
+  }
+
+  /** Find headroom beside a preset, without changing the configured spawn. */
+  findStandingPoint(feet: Vector3): boolean {
+    if (this.world.empty || !finiteVector(feet)) return false;
+    const { x, y, z } = feet;
+    const r = WALK_DIMENSIONS.radius;
+    for (const [dx, dz] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]] as const) {
+      if (!this.validateSpawn(this.candidate.set(x + dx, y, z + dz))) continue;
+      feet.copy(this.candidate);
+      return true;
+    }
+    return false;
+  }
 
   /** Static collision snapshot; setModel exits current navigation and clears held input.
    * Animated/skinned meshes should normally be marked collidable=false or excluded.
@@ -104,6 +124,28 @@ export class WalkController {
     this.assertAlive();
     this.clearModel();
     this.world.setModel(root, this.options.isCollidable);
+  }
+
+  /** Called once when the villa finishes replacing the stock living-room
+   * models. Never add all render meshes to the baked collision snapshot. */
+  syncLivingFurniture(root: Object3D): void {
+    const changes = [];
+    for (const name of ['Living_CoffeeTable', 'Living_Sofa_Main_1']) {
+      const stock = root.getObjectByName(name);
+      const current = root.getObjectByName(name + '_Curated');
+      if (!stock || stock.visible || !current?.visible) continue;
+      const original = new Box3().setFromObject(stock).expandByScalar(.002);
+      const replacement = new Box3().setFromObject(current, true);
+      if (original.isEmpty() || replacement.isEmpty()) continue;
+      if (name === 'Living_CoffeeTable') {
+        // In this export the old pedestal and books were merged into
+        // Living_Joinery, from just above the rug to 6 cm above the top.
+        original.min.y = replacement.min.y - .005;
+        original.max.y += .06;
+      }
+      changes.push({ original, replacement });
+    }
+    this.world.replaceObstacles(changes);
   }
 
   /** Unload before disposing source assets. Empty/non-collidable models may still be
@@ -174,6 +216,11 @@ export class WalkController {
     const delta = Math.min(deltaSeconds, 0.1);
     const horizontal = ((this.keys & 8) ? 1 : 0) - ((this.keys & 4) ? 1 : 0);
     const longitudinal = ((this.keys & 1) ? 1 : 0) - ((this.keys & 2) ? 1 : 0);
+    // Static friction on the sloped stair colliders. Airborne players must still fall.
+    if (this.grounded && horizontal === 0 && longitudinal === 0) {
+      this.velocity.set(0, 0, 0);
+      return;
+    }
     this.forward.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
     this.right.crossVectors(this.forward, UP);
     this.movement.copy(this.forward).multiplyScalar(longitudinal).addScaledVector(this.right, horizontal);
@@ -285,6 +332,11 @@ export class WalkController {
       return;
     }
     const bit = KEY_BITS[event.code];
+    if (event.code === 'KeyE' && this.options.onInteract && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      if (!event.repeat) this.options.onInteract();
+      event.preventDefault();
+      return;
+    }
     if (!bit || event.ctrlKey || event.metaKey || event.altKey) return;
     this.keys |= bit;
     event.preventDefault();

@@ -1,0 +1,184 @@
+import {
+  BoxGeometry, Color, CanvasTexture, Fog, Group, InstancedMesh, MathUtils, Mesh,
+  MeshBasicMaterial, MeshStandardMaterial, Object3D, PlaneGeometry, Scene,
+} from 'three';
+import { woodland } from './Woodland';
+import { detailSurfaces } from './SurfaceDetail';
+import { joinery } from './Joinery';
+import { drivewayCar } from './DrivewayCar';
+import type { FeatureModule, HouseState } from '../../types/houseState';
+import { computeDaylight } from '../daylight';
+import { valleySky } from './ValleySky';
+
+export class VillaLandscape implements FeatureModule {
+  readonly id = 'villa-landscape';
+  private readonly root = new Group();
+  private readonly sky = valleySky();
+  private readonly mist = new Fog(0xbedde5, 30, 94);
+  private readonly trees = woodland();
+  private readonly restore: Array<() => void> = [];
+  private readonly night = new Color(0x3a547c);
+  private readonly day = new Color(0xa3c3d0);
+  private readonly sunset = new Color(0xdc9c89);
+  private readonly lamps = { value: 0 };
+  private readonly diffusers = new Map<MeshStandardMaterial,number>();
+  private hour = NaN;
+
+  init(scene: Scene, root: Object3D): void {
+    const oldFog = scene.fog;
+    scene.fog = this.mist;
+    this.restore.push(() => { scene.fog = oldFog; });
+    this.root.name = 'Core_Landscape';
+    this.trees.mount(root);
+    this.root.add(this.sky.mesh, this.trees.root);
+    this.groundShadows();
+    this.exteriorLighting(root);
+    this.restore.push(detailSurfaces(root));
+    this.restore.push(joinery(root,this.root));
+    this.restore.push(drivewayCar(root,this.root));
+    // Diffusers should follow the same daylight and away mode as the wall wash.
+    root.traverseVisible(node=>{
+      if (!(node instanceof Mesh) || !(node.material instanceof MeshStandardMaterial)) return;
+      const mat=node.material;
+      if (/^Light_(Entry_Vertical_[LR]|Porch)_glow$/.test(mat.name) ||
+          (mat.name==='Warm Interior Glow' && /^(Sconces|Balcony_Trim|Sky_Cladding)/.test(node.parent?.name ?? ''))) {
+        this.diffusers.set(mat,mat.emissiveIntensity);
+      }
+    });
+    const turf = root.getObjectByName('Site_Ground');
+    const grass = turf instanceof Mesh ? turf.material : undefined;
+    const road = root.getObjectByName('Street_Asphalt');
+    const meadow = new PlaneGeometry(360,360);
+    const lawn = new Mesh(meadow,grass);
+    lawn.rotation.x = -Math.PI/2;
+    lawn.position.y = -.045;
+    lawn.receiveShadow = true;
+    this.root.add(lawn);
+    this.restore.push(() => { meadow.dispose(); if (!grass) lawn.material.dispose(); });
+    // Continue both ends of the existing road at its measured grade.
+    const extend = (z:number, width:number, height:number, color:number) => {
+      const geometry = new BoxGeometry(151,height,width);
+      const shared = width>1 && road instanceof Mesh ? road.material : undefined;
+      const material = shared ?? new MeshStandardMaterial({color,roughness:.92});
+      for (const side of [-1,1]) {
+        const strip = new Mesh(geometry, material);
+        strip.position.set(side*94.5, height/2-.10,z);
+        strip.receiveShadow = true;
+        this.root.add(strip);
+      }
+      this.restore.push(() => { geometry.dispose(); if (!shared) material.dispose(); });
+    };
+    extend(15.8,4.4,.10,0x35383a);
+    extend(13.55,.18,.19,0xc0bbae);
+    // B exports the walls separately from the slabs. Both must occlude direct sunlight.
+    for (const name of ['Floor_02_Walls','Floor_03_Walls','Window_LivingRoom_Frame','Roof_Canopy_Fascia']) {
+      root.getObjectByName(name)?.traverse(node => {
+        if (!(node instanceof Mesh) || node.castShadow) return;
+        node.castShadow = true;
+        this.restore.push(() => { node.castShadow = false; });
+      });
+    }
+    scene.add(this.root);
+    this.reset();
+  }
+
+  update(_delta: number, state: HouseState): void {
+    const hour = state.comfort.sunHour;
+    if (this.hour !== hour) this.setHour(hour);
+    const mode = state.smart.sceneMode;
+    this.lamps.value = (1 - MathUtils.smoothstep(this.sky.day.value,.28,.95)) *
+      (mode === 'sleep' || mode === 'away' ? .18 : 1);
+    for (const [mat,power] of this.diffusers) mat.emissiveIntensity=power*this.lamps.value*.72;
+  }
+
+  private setHour(hour: number): void {
+    this.hour = hour;
+    const { altitudeDeg, direction } = computeDaylight(hour);
+    const day = MathUtils.smoothstep(altitudeDeg,-9,15);
+    const dusk = 1-MathUtils.smoothstep(Math.abs(altitudeDeg-1),1,16);
+    this.sky.sun.set(direction.x, direction.y, direction.z);
+    this.sky.day.value = day;
+    this.sky.dusk.value = dusk;
+    this.mist.color.copy(this.night).lerp(this.day,day).lerp(this.sunset,dusk*.75);
+  }
+
+  reset(): void { this.hour = NaN; }
+
+  private groundShadows(): void {
+    const stamp = document.createElement('canvas');
+    stamp.width = stamp.height = 64;
+    const ctx = stamp.getContext('2d')!;
+    const falloff = ctx.createRadialGradient(32,32,0,32,32,32);
+    falloff.addColorStop(0,'rgba(0,0,0,.72)');
+    falloff.addColorStop(.5,'rgba(0,0,0,.38)');
+    falloff.addColorStop(1,'rgba(0,0,0,0)');
+    ctx.fillStyle = falloff;
+    ctx.fillRect(0,0,64,64);
+    const map = new CanvasTexture(stamp);
+    const material = new MeshBasicMaterial({map,transparent:true,depthWrite:false});
+    const plane = new PlaneGeometry(9,8).rotateX(-Math.PI/2);
+    const patches = new InstancedMesh(plane,material,this.trees.shadows.length);
+    this.trees.shadows.forEach((pose,i) => {
+      pose.updateMatrix();
+      patches.setMatrixAt(i,pose.matrix);
+    });
+    this.root.add(patches);
+    this.restore.push(() => { patches.dispose(); plane.dispose(); material.dispose(); map.dispose(); });
+  }
+
+  // Analytic wall washes aligned to the villa's actual sconces and entry strips.
+  // Extend the existing interior shader rather than adding shadow passes.
+  private exteriorLighting(root: Object3D): void {
+    const materials = new Set<MeshStandardMaterial>();
+    for (const name of ['Floor_02_Walls','Floor_03_Walls','Driveway_Main','Floor_01_Base_East',
+      'Balcony_2F_East_Floor','Balcony_3F_Floor','Garden_Path','Site_Ground']) {
+      const node = root.getObjectByName(name);
+      if (node instanceof Mesh && node.material instanceof MeshStandardMaterial) materials.add(node.material);
+    }
+    for (const mat of materials) {
+      const before = mat.onBeforeCompile, cache = mat.customProgramCacheKey;
+      const key = cache.call(mat)+':villa-wall-wash';
+      mat.customProgramCacheKey = () => key;
+      mat.onBeforeCompile = (shader,renderer) => {
+        before.call(mat,shader,renderer);
+        shader.uniforms.facadePower = this.lamps;
+        shader.fragmentShader = 'uniform float facadePower;\n' + shader.fragmentShader.replace(
+          '#include <emissivemap_fragment>', `
+          #include <emissivemap_fragment>
+          if (facadePower > .001) {
+            vec3 wp = cameraPosition - vViewPosition * mat3(viewMatrix);
+            float wash = 0.;
+            if (wp.z > 5.84 && wp.z < 8.65 && wp.y > 3.4) {
+              float dx = min(abs(wp.x+6.88),abs(wp.x+.36));
+              if (wp.y < 6.85) dx = min(dx,abs(wp.x-6.72));
+              float dy = abs(wp.y-(wp.y < 6.85 ? 5.615 : 8.905));
+              float cone = dx/(.135+.49*dy);
+              wash = exp(-cone*cone-1.55*dy-2.1*abs(wp.z-5.93))*1.4;
+            } else if (wp.z > 5.7 && wp.y < 3.35) {
+              float dx = min(abs(wp.x+1.50),abs(wp.x-2.05));
+              wash = .65*exp(-1.4*dx-1.1*abs(wp.z-6.12));
+              if (wp.y < .5) {
+                vec2 p = wp.xz - vec2(-3.8,6.55);
+                wash += .24*exp(-.29*dot(p,p));
+                p = wp.xz-vec2(5.,8.);
+                wash += .21*exp(-.23*dot(p,p));
+              }
+            }
+            totalEmissiveRadiance += vec3(1.,.51,.18)*wash*facadePower*(.24 + .76*diffuseColor.r);
+          }`);
+      };
+      mat.needsUpdate = true;
+      this.restore.push(() => { mat.onBeforeCompile = before; mat.customProgramCacheKey = cache; mat.needsUpdate = true; });
+    }
+  }
+
+  dispose(): void {
+    for (const [mat,power] of this.diffusers) mat.emissiveIntensity=power;
+    this.diffusers.clear();
+    this.root.removeFromParent();
+    for (const restore of this.restore.reverse()) restore();
+    this.restore.length = 0;
+    this.sky.dispose();
+    this.trees.dispose();
+  }
+}

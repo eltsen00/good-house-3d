@@ -1,10 +1,14 @@
-import { BoxHelper, Object3D, Raycaster, Vector2 } from 'three';
+import { BoxHelper, Object3D, Raycaster, Vector2, Vector3 } from 'three';
 import type { Camera, Intersection, Scene } from 'three';
 import type { FeatureModule, HouseState } from '@/types/houseState';
+import { VillaPicking } from './VillaPicking';
+import { VillaFeedback } from './VillaFeedback';
+import type { VillaDoors } from '../../core/environment/VillaDoors';
+import { villaItems } from './VillaCatalog';
 
 export interface PickerOptions {
   onHover?: (name: string | null) => void;
-  onFocus?: (object: Object3D) => void;
+  onFocus?: (object: Object3D, point?: Vector3) => void;
 }
 
 /** Raycast only the imported model. Selection/hover outlines never mutate its shared materials. */
@@ -12,6 +16,7 @@ export class ObjectPicker implements FeatureModule {
   readonly id = 'interaction.object-picker';
   private readonly raycaster = new Raycaster();
   private readonly pointer = new Vector2();
+  private readonly viewDirection = new Vector3();
   private readonly hits: Intersection<Object3D>[] = [];
   private readonly highlight = new BoxHelper(new Object3D(), 0xffc66d);
   private readonly hoverOutline = new BoxHelper(new Object3D(), 0x87e1c4);
@@ -25,6 +30,10 @@ export class ObjectPicker implements FeatureModule {
   private down: { id: number; x: number; y: number; dragged: boolean } | null = null;
   private enabled = true;
   private disposed = false;
+  private villa?: VillaPicking;
+  private feedback?: VillaFeedback;
+  private nextHover = 0;
+  private pickedHit?: Intersection<Object3D>;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -55,9 +64,24 @@ export class ObjectPicker implements FeatureModule {
 
   init(scene: Scene, rootModel: Object3D): void {
     if (this.disposed) throw new Error('已销毁的拾取模块不能重新挂载。');
+    this.clearVilla();
     this.reset();
     this.root = rootModel;
     scene.add(this.highlight, this.hoverOutline);
+  }
+
+  useVilla(): void {
+    if (!this.root || this.villa || this.disposed) return;
+    this.reset();
+    this.villa = new VillaPicking(this.root);
+    this.feedback = new VillaFeedback(this.canvas);
+  }
+
+  private clearVilla(): void {
+    this.villa?.dispose();
+    this.feedback?.dispose();
+    this.villa = undefined;
+    this.feedback = undefined;
   }
 
   update(_deltaSeconds: number, state: HouseState): void {
@@ -67,16 +91,27 @@ export class ObjectPicker implements FeatureModule {
 
   setSelectedName(name: string | null): void {
     if (this.disposed) return;
-    const next = name ? this.root?.getObjectByName(name) ?? null : null;
+    const next = name ? (this.villa ? this.villa.target(name) : this.root?.getObjectByName(name) ?? null) : null;
     if (next === this.selected) return;
     this.selected = next;
-    this.highlight.visible = next !== null;
-    if (next) this.highlight.setFromObject(next);
-    this.hoverOutline.visible = this.hovered !== null && this.hovered !== next;
+    this.highlight.visible = !this.villa && next !== null;
+    if (next && !this.villa) this.highlight.setFromObject(next);
+    this.hoverOutline.visible = !this.villa && this.hovered !== null && this.hovered !== next;
   }
 
   refresh(): void {
     if (this.disposed) return;
+    if (this.villa) {
+      if (!this.enabled || this.down) { this.feedback?.hide(); return; }
+      const time = performance.now();
+      if (this.pointerInside && time >= this.nextHover) {
+        this.nextHover = time + 48;
+        this.setHovered(this.pick(this.hoverX, this.hoverY));
+      }
+      this.villa.trackMoving(this.hovered ?? this.selected);
+      this.feedback?.draw(this.camera, this.selected, this.hovered, this.hoverX, this.hoverY);
+      return;
+    }
     if (this.selected) this.highlight.update();
     if (this.enabled && this.pointerInside && !this.down) this.setHovered(this.pick(this.hoverX, this.hoverY));
     if (this.hovered && this.hoverOutline.visible) this.hoverOutline.update();
@@ -95,6 +130,19 @@ export class ObjectPicker implements FeatureModule {
     return true;
   }
 
+  nearby(doors: VillaDoors) {
+    if (!this.villa || this.disposed || !this.root) return;
+    const rect = this.canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const target = this.pick(rect.left+rect.width/2,rect.top+rect.height/2);
+    const opening = doors.opening(this.raycaster.ray,Math.min(2.3,this.villa.obstruction));
+    if (opening) return villaItems.get('villa:'+opening);
+    if (!target || !this.pickedHit) return;
+    const item = villaItems.get(target.name);
+    const distance = item?.control === 'lamp' || item?.control === 'roomLight' || item?.control === 'ac' ? 3.4 : 2.45;
+    if (this.pickedHit.distance <= distance) return item;
+  }
+
   reset(): void {
     this.selected = null;
     this.highlight.visible = false;
@@ -102,6 +150,9 @@ export class ObjectPicker implements FeatureModule {
     this.pointerInside = false;
     this.setHovered(null);
     this.hits.length = 0;
+    this.pickedHit = undefined;
+    this.feedback?.hide();
+    this.nextHover = 0;
   }
 
   private readonly onPointerDown = (event: PointerEvent): void => {
@@ -126,6 +177,7 @@ export class ObjectPicker implements FeatureModule {
 
   private readonly onPointerLeave = (): void => {
     this.pointerInside = false;
+    this.feedback?.hide();
     this.setHovered(null);
   };
 
@@ -145,7 +197,9 @@ export class ObjectPicker implements FeatureModule {
   private readonly onDoubleClick = (event: MouseEvent): void => {
     if (!this.enabled || this.disposed || event.button !== 0 || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
     const object = this.pick(event.clientX, event.clientY);
-    if (object) { event.preventDefault(); this.options.onFocus?.(object); }
+    if (!object) return;
+    event.preventDefault();
+    this.options.onFocus?.(object, this.pickedHit?.point);
   };
 
   private pick(x: number, y: number): Object3D | null {
@@ -157,16 +211,31 @@ export class ObjectPicker implements FeatureModule {
     this.camera.updateWorldMatrix(true, false);
     this.raycaster.setFromCamera(this.pointer, this.camera);
     this.hits.length = 0;
+    if (this.villa) {
+      // A wall clipped by the near plane should not block the visible
+      // surface. At the edge of the viewport the ray travels farther.
+      const camera = this.camera as Camera & { near: number; far: number };
+      const cosine = this.raycaster.ray.direction.dot(camera.getWorldDirection(this.viewDirection));
+      this.raycaster.near = camera.near / cosine;
+      this.raycaster.far = camera.far / cosine;
+      this.raycaster.intersectObjects(this.villa.candidates(), false, this.hits);
+      this.raycaster.near = 0;
+      this.raycaster.far = Infinity;
+      const resolved = this.villa.resolve(this.hits);
+      this.pickedHit = resolved?.hit;
+      return resolved?.target ?? null;
+    }
     this.raycaster.intersectObject(this.root, true, this.hits);
     const hit = this.hits.find((entry) => this.isVisible(entry.object));
+    this.pickedHit = hit;
     return hit ? this.selectableAncestor(hit.object) : null;
   }
 
   private setHovered(object: Object3D | null): void {
     if (this.hovered === object) return;
     this.hovered = object;
-    this.hoverOutline.visible = object !== null && object !== this.selected;
-    if (object) this.hoverOutline.setFromObject(object);
+    this.hoverOutline.visible = !this.villa && object !== null && object !== this.selected;
+    if (object && !this.villa) this.hoverOutline.setFromObject(object);
     if (this.canvas.style) this.canvas.style.cursor = object ? 'pointer' : this.baseCursor;
     this.options.onHover?.(object?.name ?? null);
   }
@@ -191,6 +260,7 @@ export class ObjectPicker implements FeatureModule {
   dispose(): void {
     if (this.disposed) return;
     this.reset();
+    this.clearVilla();
     this.disposed = true;
     this.canvas.removeEventListener('pointerdown', this.onPointerDown);
     this.canvas.removeEventListener('pointerup', this.onPointerUp);

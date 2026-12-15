@@ -110,7 +110,7 @@ export class SceneStatusOverlay {
       pointerEvents: 'auto',
     });
     this.walkButton.addEventListener('click', () => this.toggleNavigation());
-    document.addEventListener('keyup', this.onKeyUp);
+    document.addEventListener('keydown', this.onKeyDown);
 
     this.card.append(this.title, this.detail, this.retryButton);
     this.root.append(this.card, this.walkButton);
@@ -151,12 +151,15 @@ export class SceneStatusOverlay {
 
   dispose(): void {
     this.clearTimers();
-    document.removeEventListener('keyup', this.onKeyUp);
+    document.removeEventListener('keydown', this.onKeyDown);
     this.root.remove();
   }
 
-  private readonly onKeyUp = (event: KeyboardEvent): void => {
-    if (event.key === 'Escape') this.syncWalkLabel();
+  private readonly onKeyDown = (event: KeyboardEvent): void => {
+    // The walk controller handles Escape on the canvas. Also allow exit after using the HUD.
+    if (event.key === 'Escape' && !event.defaultPrevented && this.options.navigation.get() === 'walk') {
+      this.options.navigation.set('orbit');
+    }
   };
 
   private toggleNavigation(): void {
@@ -169,8 +172,11 @@ export class SceneStatusOverlay {
     this.syncWalkLabel();
   }
 
-  private syncWalkLabel(): void {
-    this.walkButton.textContent = this.options.navigation.get() === 'walk'
+  syncWalkLabel(mode = this.options.navigation.get()): void {
+    if (mode === 'orbit' && this.walkButton.getAttribute('aria-pressed') === 'true' &&
+        this.title.textContent === '提示') this.hideCard();
+    this.walkButton.setAttribute('aria-pressed', String(mode === 'walk'));
+    this.walkButton.textContent = mode === 'walk'
       ? '退出漫游 (Esc)'
       : '漫游 (WASD)';
   }

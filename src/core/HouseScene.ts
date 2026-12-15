@@ -11,6 +11,12 @@
  *   不因为一个子模块失败而黑屏。
  */
 import { HouseViewer } from './HouseViewer';
+import { VillaLandscape } from './environment/VillaLandscape';
+import { VillaLighting } from './environment/VillaLighting';
+import { InteriorDetail } from './environment/InteriorDetail';
+import { Appliances } from './environment/Appliances';
+import { useVillaDevices } from '../modules/interaction/VillaDevices';
+import { BathroomMirrors } from './environment/BathroomMirrors';
 import type { ViewerMetrics } from './HouseViewer';
 import type { HouseState } from '../types/houseState';
 import { ComfortModule } from '../modules/comfort/ComfortModule';
@@ -32,6 +38,7 @@ export interface HouseSceneDeps {
   setFps(fps: number): void;
   onPhase?(phase: ScenePhase, detail?: string): void;
   onNotice?(message: string): void;
+  onNavigationMode?(mode: 'orbit' | 'walk'): void;
   /** 默认 true；技术调试时可关闭，便于单独排查渲染问题。 */
   comfort?: boolean;
   composer?: SceneComposer;
@@ -43,6 +50,15 @@ function describeError(error: unknown): string {
 
 async function composeFurnishedHouse(viewer: HouseViewer, signal: AbortSignal): Promise<SceneComposition> {
   const resetGreen = await mountFurnishedHouse(viewer, signal);
+  if (viewer.modelRoot?.getObjectByName('Site_Ground')) {
+    const devices = useVillaDevices();
+    viewer.registerModule(new InteriorDetail(devices));
+    viewer.registerModule(new Appliances(devices));
+    viewer.registerModule(new VillaLighting(devices,viewer.camera.position));
+    viewer.registerModule(new VillaLandscape());
+    viewer.registerModule(new BathroomMirrors(viewer.camera));
+    await viewer.prepareInterior(devices);
+  }
   return { resetGreen };
 }
 
@@ -78,6 +94,7 @@ export class HouseScene {
         onMetrics: (metrics: ViewerMetrics) => this.deps.setFps(metrics.fps ?? 0),
         onError: (message) => this.deps.onNotice?.(message),
         onNavigationMessage: (message) => this.deps.onNotice?.(message),
+        onNavigationMode: (mode) => this.deps.onNavigationMode?.(mode),
       });
     } catch (error) {
       this.setPhase('error', `无法创建三维视口：${describeError(error)}`);

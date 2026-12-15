@@ -1,0 +1,489 @@
+import { BackSide, Box3, CylinderGeometry, Group, MathUtils, Mesh, MeshStandardMaterial, PointLight, ShaderChunk, SkinnedMesh, SpotLight, Vector3, Vector4 } from 'three';
+import type { Object3D, Scene } from 'three';
+import type { FeatureModule, HouseState } from '../../types/houseState';
+import { daylightAt } from '../../modules/character/VillaDaylight';
+import type { VillaDevices } from '../../modules/interaction/VillaDevices';
+
+const openings = {
+  living: { from: [5.54,2.78,5.65], to: [3.7,.72,.4], power: 2.36 },
+  kitchen: { from: [-5.1,2.24,-5.54], to: [-4.6,.87,-1.3], power: 1.84 },
+  bedroom: { from: [-7.04,9.22,-2.52], to: [-3.6,7.31,-3.6], power: 1.68 },
+};
+
+// After dusk the two lower-power window passes can light the upstairs
+// lounges. No additional shadow samplers, even on a 16-unit WebGL context.
+const ceiling = {
+  family: { from: [3.85,6.35,1.88], power: 13.8 },
+  multi: { from: [.60,9.52,1.68], power: 10.8 },
+};
+
+const interior = new Box3(new Vector3(-7.45, 0, -6), new Vector3(7.45, 10.15, 6));
+
+// Fixture centres in the exported villa, just below each diffuser. The last
+// three lights are positioned by BedroomLighting when the occupied room changes.
+const fixtures = [
+  { position: [4.34, 3.01, 1.97], size: 512, power: 1.25 },
+  { position: [0, 3.01, 2.7], size: 256, power: .76 },
+  { position: [-4.75, 1.89, -1.39], size: 384, power: .8 },
+  { position: [-4.47, 3.05, -3.76], size: 512, power: 1.12 },
+  { size: 512, power: 1.12 },
+  { size: 256, power: .68 },
+  { size: 256, power: .68 },
+] as const;
+
+// Reuse InteriorShading's static field and joint uniforms. It predates the
+// curated coffee table and sofa, so ignore its samples in that part of the room.
+const localLighting = /* glsl */ `
+  uniform vec4 tableBounds;
+  uniform vec4 sofaBounds;
+  uniform float upperPower;
+  uniform vec4 roomPower;
+  uniform float livingPower;
+
+  // The fixtures share the room's distance volume for short shadow rays.
+  float fixtureLight(vec3 p, vec3 n, vec3 lamp, vec3 axis) {
+    vec3 delta = lamp-p;
+    float d = length(delta);
+    if (d<.05 || d>3.2) return 0.;
+    vec3 ray = delta/d;
+    float direct = max(0.,dot(n,ray))*smoothstep(-.15,.77,dot(ray,axis));
+    if (direct<=.001) return 0.;
+    vec3 start = p+.07*n;
+    float transmission = 1.;
+    for (int j=1; j<=12; ++j) {
+      vec3 probe = mix(start,lamp,float(j)/13.);
+      vec3 uvw = (probe+vec3(8.,.25,6.666667))*24./vec3(384.,256.,320.);
+      float clearance = textureLod(villaDistance,uvw,0.).r;
+      transmission = min(transmission,smoothstep(.012,.095,clearance));
+    }
+    return direct*transmission*(1.-smoothstep(2.7,3.2,d))/(.58+d*d);
+  }
+
+  float downlight(vec3 p, vec3 n, vec3 lamp) {
+    return fixtureLight(p,n,lamp,vec3(0.,1.,0.));
+  }
+
+  // Evaluate the two bracketing downlights on each gallery.
+  float galleryLight(vec3 p, vec3 n, float y) {
+    vec2 pair = p.x < -4.5 ? vec2(-6.20,-4.50) : p.x < -2.85 ? vec2(-4.50,-2.85)
+              : p.x < -1.15 ? vec2(-2.85,-1.15) : p.x < .74 ? vec2(-1.15,.74) : vec2(.74,2.327);
+    return downlight(p,n,vec3(pair.x,y,.625))+downlight(p,n,vec3(pair.y,y,.625));
+  }
+  float floorVisibility(vec2 pos, vec4 bounds, float blur) {
+    vec2 d = abs(pos-bounds.xy) - bounds.zw;
+    float edge = length(max(d,0.)) + min(0.,max(d.x,d.y));
+    return smoothstep(-blur,blur,edge);
+  }
+`;
+
+const indirect = /* glsl */ `
+  vec3 p = cameraPosition - vViewPosition * mat3(viewMatrix);
+  vec3 n = normalize(normal * mat3(viewMatrix));
+  if (abs(p.x)<7.33 && abs(p.z)<5.9 && p.y>0. && p.y<9.98) {
+    float day = villaLevels.x;
+    float visibility = 1.;
+    if (!(p.y<1.4 && p.x>2.65 && p.x<6.15 && p.z>.48 && p.z<4.35)) {
+      // The screen pass already resolves contact. Reserve most of the
+      // static occlusion for horizontal surfaces and soften vertical seams.
+      visibility = mix(.77-.34*abs(n.y),1.,villaVisibility(p,n));
+    }
+    if (p.y<.16 && n.y>.8) {
+      // Integrate broad overhead occlusion under the live furniture bounds.
+      // Depth-based contact adds detail at the feet and individual legs.
+      visibility *= mix(.49,1.,floorVisibility(p.xz,tableBounds,.31));
+      visibility *= mix(.34,1.,floorVisibility(p.xz,sofaBounds,.24));
+      float feet = groundContact(p,villaContacts[0],.17) + groundContact(p,villaContacts[1],.17);
+      visibility *= 1. - min(.7, .55*feet + .4*groundContact(p,villaContacts[2],.42));
+    }
+    #ifdef VILLA_OPAL
+      float floorY = p.y<3.6 ? 0. : (p.y<6.9 ? 3.6 : 6.9);
+      if (villaSleep>.5 && length(totalEmissiveRadiance)<1. && (p.y-floorY>1.85 || p.z>-.9)) totalEmissiveRadiance = vec3(0.);
+      if (p.y<3.34 && p.x>2.1 && p.z>-.78) totalEmissiveRadiance = 2.2*villaTint*livingPower;
+    #endif
+    // Restrict sky irradiance to the indirect component. No painted pools
+    // of light on walls, doorways or ceilings, and no AO on lamp emission.
+    float side = smoothstep(3.2,7.35,abs(p.x));
+    float end = smoothstep(2.3,5.9,abs(p.z));
+    float sky = max(side,end) * mix(.42,1.,villaLevels.y);
+    float fill = mix(1.04,.43+.24*sky,day);
+    reflectedLight.indirectDiffuse *= visibility*fill;
+    reflectedLight.indirectSpecular *= mix(.42,1.,visibility)*fill;
+    reflectedLight.indirectDiffuse += diffuseColor.rgb*(1.-metalnessFactor)*visibility *
+      day*(vec3(.12,.15,.20)*sky + vec3(.11,.085,.065)*max(0.,-n.y));
+    // Light the two worktops from the actual hood and under-cabinet LEDs.
+    // The existing distance field attenuates light behind the cookware.
+    if ((villaLevels.z>0. || roomPower.z>0.) && p.y>.52 && p.y<1.84 && p.x< -2.43 && p.z< -2.4) {
+      vec3 hood = vec3(clamp(p.x,-3.78,-2.94),1.803,-5.023);
+      vec3 rail = vec3(-6.698,1.412,clamp(p.z,-4.542,-2.857));
+      float wash = downlight(p,n,hood)*(1.-smoothstep(-5.03,-4.23,p.z))*1.32
+                 + downlight(p,n,rail)*(1.-smoothstep(-6.56,-5.94,p.x))*.61;
+      float power = roomPower.z<0. ? villaLevels.z*(1.-smoothstep(.06,.52,day)) : roomPower.z;
+      reflectedLight.directDiffuse += diffuseColor.rgb*(1.-metalnessFactor)*
+        vec3(1.,.79,.51)*wash*power*visibility;
+    }
+    if (upperPower>0. && p.x> -2.41 && p.x<.01 && p.z< -1.45 && p.z> -5.02) {
+      // Paired wall-mounted luminaires above each stair landing.
+      float landing = p.y<4.09 ? 2.29 : (p.y<7.54 ? 5.89 : 9.19);
+      vec3 axis = vec3(0.,0.,-1.);
+      float spill = fixtureLight(p,n,vec3(-2.05,landing,-4.79),axis)
+                  + fixtureLight(p,n,vec3(-.37,landing,-4.79),axis);
+      reflectedLight.directDiffuse += diffuseColor.rgb*(1.-metalnessFactor) *
+        vec3(1.,.74,.44)*upperPower*.72*spill;
+    }
+    if (upperPower>0. && p.y>3.6 && p.y<6.63 && p.x< -1.5 && p.z>2.5) {
+      float desk = downlight(p,n,vec3(-4.48,5.91,4.37));
+      reflectedLight.directDiffuse += diffuseColor.rgb*(1.-metalnessFactor) *
+        vec3(1.,.78,.52)*upperPower*desk*1.68*smoothstep(2.5,3.7,p.z);
+    }
+    float lounge = p.y<6.9 ? roomPower.x : roomPower.y;
+    if ((upperPower>0. || lounge>0.) && p.y>3.6 && p.z>-.32 && p.z<4.) {
+      float height = p.y<6.9 ? 6.43 : 9.73;
+      float light = p.x<5.55 ? upperPower*galleryLight(p,n,height) : 0.;
+      if (roomPower.w>0. && lounge>0.) {
+        vec3 lamp = p.y<6.9 ? vec3(3.85,6.35,1.88) : vec3(.60,9.52,1.68);
+        light += lounge*3.6*downlight(p,n,lamp);
+      }
+      // Upward spill from the luminous edge of the ceiling fittings.
+      // Limit this to nearby downward-facing ceiling, not the floor above.
+      if (n.y<-.1 && abs(p.y-height)<.25) {
+        vec2 centre = p.y<6.9 ? vec2(3.85,1.88) : vec2(clamp(p.x,-.55,1.75),1.68);
+        vec2 offset = p.xz-centre;
+        float width = p.y<6.9 ? .47 : .18;
+        light += lounge*(-n.y)*.75*width/(width+dot(offset,offset));
+      }
+      reflectedLight.directDiffuse += diffuseColor.rgb*(1.-metalnessFactor) *
+        vec3(1.,.76,.50)*1.08*light*smoothstep(-.32,0.,p.z)*(1.-smoothstep(3.5,4.,p.z));
+    }
+  }
+`;
+
+export class VillaLighting implements FeatureModule {
+  readonly id = 'villa-lighting';
+  private readonly restore: (() => void)[] = [];
+  private readonly shades = new Set<MeshStandardMaterial>();
+  private readonly lamps: { light: PointLight; previous: Vector3; active: boolean }[] = [];
+  private elapsed = 0;
+  private readonly upperPower = { value: 0 };
+  private readonly roomPower = new Vector4(0,0,-1,0);
+  private readonly bedroomLights = new Map<string,{ centre: Vector3; bounds: Box3 }>();
+  private readonly bedroomShades = new Map<string,{ source: MeshStandardMaterial; copy: MeshStandardMaterial }>();
+  constructor(private readonly devices?: VillaDevices, private readonly eye?: Vector3) {}
+
+  private prepareRoomLights(root: Object3D) {
+    // The six fixtures share an opal material. Isolate only their diffusers,
+    // retaining the original indoor shader and the shared textures.
+    root.traverse(room => {
+      const centre = room.userData.bedroomLights;
+      if (!Array.isArray(centre) || !Array.isArray(room.userData.bedroomBounds)) return;
+      const key = room.name === 'Bedroom_3F_Master' ? 'Light_Master_Suite' : 'Light_'+room.name;
+      this.bedroomLights.set(key,{ centre:new Vector3().fromArray(centre), bounds:new Box3().setFromArray(room.userData.bedroomBounds) });
+      root.getObjectByName(key)?.traverse(node => {
+        if (!(node instanceof Mesh) || node.material.name !== 'Bedroom opal') return;
+        const source = node.material as MeshStandardMaterial;
+        const copy = source.clone();
+        copy.onBeforeCompile = source.onBeforeCompile;
+        copy.customProgramCacheKey = source.customProgramCacheKey;
+        node.material = copy;
+        this.bedroomShades.set(key,{source,copy});
+        this.restore.push(()=>{node.material=source;copy.dispose();});
+      });
+    });
+  }
+  private readonly livingPower = { value: NaN };
+  private livingShade?: MeshStandardMaterial;
+  private readonly diffuser = new MeshStandardMaterial({
+    color: 0xfff3df, emissive: 0xffdaa0, emissiveIntensity: 0, roughness: .7,
+  });
+  private nightPass = false;
+  private readonly table = new Vector4();
+  private readonly sofa = new Vector4();
+  private readonly windows = new Map<keyof typeof openings, SpotLight>();
+
+  private measure(root: Object3D, name: string, bounds: Vector4): void {
+    const node = root.getObjectByName(name);
+    if (!node?.visible) { bounds.set(0,0,-1,-1); return; }
+    const { min, max } = new Box3().setFromObject(node);
+    bounds.set((max.x+min.x)/2, (max.z+min.z)/2, (max.x-min.x)/2, (max.z-min.z)/2);
+  }
+
+  private addFamilyLamp(scene: Scene): void {
+    const fixture = new Group();
+    fixture.name = 'Core_Family_Ceiling';
+    fixture.position.fromArray(ceiling.family.from);
+    fixture.position.y = 6.62;
+    const brass = new MeshStandardMaterial({ color: 0xa07544, metalness: .69, roughness: .34 });
+    const trim = new MeshStandardMaterial({ color: 0x40322a, metalness: .55, roughness: .44 });
+    const parts = [
+      { radius: .31, height: .055, y: -.026, mat: trim },
+      { radius: .53, height: .046, y: -.072, mat: brass },
+      { radius: .51, height: .073, y: -.129, mat: this.diffuser },
+      { radius: .526, height: .019, y: -.163, mat: brass },
+      { radius: .493, height: .02, y: -.176, mat: this.diffuser },
+    ];
+    const meshes = parts.map(({ radius, height, y, mat }) => {
+      const mesh = new Mesh(new CylinderGeometry(radius,radius,height,72),mat);
+      mesh.position.y = y;
+      fixture.add(mesh);
+      return mesh;
+    });
+    const pendant = new Group();
+    pendant.name = 'Core_Study_Pendant';
+    pendant.position.set(-4.48,6.62,4.37);
+    for (const [radius, height, y, material] of [
+      [.086,.046,-.023,trim], [.012,.39,-.227,brass],
+      [.157,.083,-.46,brass], [.151,.13,-.565,this.diffuser], [.154,.012,-.63,brass],
+    ] as const) {
+      const mesh = new Mesh(new CylinderGeometry(radius,radius,height,48),material);
+      mesh.position.y = y;
+      pendant.add(mesh);
+      meshes.push(mesh);
+    }
+    scene.add(fixture,pendant);
+    this.restore.push(() => {
+      scene.remove(fixture,pendant);
+      for (const mesh of meshes) mesh.geometry.dispose();
+      brass.dispose();
+      trim.dispose();
+      this.diffuser.dispose();
+    });
+  }
+
+  private addWindow(scene: Scene, room: keyof typeof openings): void {
+    const sky = new SpotLight(0xe0eeff, 0, 8, 1.23, 1, 0);
+    sky.position.fromArray(openings[room].from);
+    sky.target.position.fromArray(openings[room].to);
+    this.windows.set(room, sky);
+    sky.castShadow = true;
+    sky.shadow.mapSize.setScalar(1024);
+    sky.shadow.camera.near = .12;
+    sky.shadow.normalBias = .012;
+    sky.shadow.bias = -.00008;
+    sky.shadow.radius = 3.5;
+    sky.shadow.intensity = .84;
+    sky.shadow.autoUpdate = false;
+    sky.shadow.needsUpdate = true;
+    scene.add(sky,sky.target);
+    this.restore.push(() => {
+      scene.remove(sky,sky.target);
+      sky.dispose();
+    });
+  }
+
+  init(scene: Scene, root: Object3D): void {
+    const lights = scene.children.filter((child): child is PointLight => child instanceof PointLight);
+    if (lights.length === fixtures.length) lights.forEach((light, i) => {
+      const fixture = fixtures[i]!;
+      const position = light.position.clone();
+      const original = light.shadow;
+      const casts = light.castShadow;
+      if ('position' in fixture) light.position.fromArray(fixture.position);
+      const shadow = light.shadow = original.clone();
+      light.castShadow = true;
+      shadow.mapSize.setScalar(fixture.size);
+      // Clip the decorative metal rods surrounding the living room diffuser.
+      shadow.camera.near = i === 0 ? .85 : .1;
+      shadow.camera.far = light.distance;
+      shadow.camera.updateProjectionMatrix();
+      shadow.bias = -.00012;
+      shadow.normalBias = .009;
+      shadow.radius = 3.5;
+      shadow.intensity = .90;
+      shadow.autoUpdate = false;
+      shadow.needsUpdate = true;
+      this.lamps.push({ light, previous: light.position.clone(), active: false });
+      this.restore.push(() => {
+        light.position.copy(position);
+        light.castShadow = casts;
+        shadow.dispose();
+        light.shadow = original;
+      });
+    });
+
+    this.addFamilyLamp(scene);
+    if (this.devices) this.prepareRoomLights(root);
+    this.addWindow(scene, 'living');
+    this.addWindow(scene, 'kitchen');
+    this.addWindow(scene, 'bedroom');
+
+    const box = new Box3();
+    const materials = new Set<MeshStandardMaterial>();
+    root.updateWorldMatrix(true, true);
+    this.measure(root, 'Living_CoffeeTable_Curated', this.table);
+    this.measure(root, 'Living_Sofa_Main_1_Curated', this.sofa);
+    root.traverseVisible(node => {
+      if (!(node instanceof Mesh) || node.userData.walkSurface) return;
+      const geo = node.geometry;
+      if (!geo.boundingBox) geo.computeBoundingBox();
+      if (!(node instanceof SkinnedMesh) && !box.copy(geo.boundingBox).applyMatrix4(node.matrixWorld).intersectsBox(interior)) return;
+      let opaque = false;
+      for (const mat of Array.isArray(node.material) ? node.material : [node.material]) {
+        if (!(mat instanceof MeshStandardMaterial) || (mat.transparent && !mat.alphaTest)) continue;
+        materials.add(mat);
+        if (!mat.name.match(/opal|glow/i)) opaque = true;
+      }
+      if (!opaque) return;
+      const cast = node.castShadow, receive = node.receiveShadow;
+      node.castShadow = node.receiveShadow = true;
+      this.restore.push(() => { node.castShadow = cast; node.receiveShadow = receive; });
+    });
+    for (const mat of materials) this.configureMaterial(mat);
+  }
+
+  private configureMaterial(mat: MeshStandardMaterial): void {
+    const side = mat.shadowSide, strength = mat.emissiveIntensity;
+    const before = mat.onBeforeCompile, cache = mat.customProgramCacheKey;
+    // The glTF metal/roughness texture is packed. Reuse the same sampler
+    // to leave room for all three window shadows on 16-unit WebGL2 devices.
+    const packed = !!mat.metalnessMap && mat.metalnessMap === mat.roughnessMap;
+    const key = cache.call(mat) + ':villa-lighting:' + packed;
+    mat.shadowSide = BackSide;
+    if (mat.name === 'Television Screen') mat.emissiveIntensity = 0;
+    if (mat.name === 'Light_LivingRoom_glow') this.livingShade=mat;
+    if (mat.name === 'Bodymat' || mat.name === 'Eyesmat') {
+      // Skinning and facial morphs need two vertex textures. Drop the
+      // inactive emission map and the low-amplitude skin detail normal.
+      const color = mat.emissive.clone();
+      const emission = mat.emissiveMap, normal = mat.normalMap;
+      mat.emissive.set(0);
+      mat.emissiveMap = null;
+      if (mat.name === 'Bodymat') mat.normalMap = null;
+      this.restore.push(() => {
+        mat.emissive.copy(color);
+        mat.emissiveMap = emission;
+        mat.normalMap = normal;
+      });
+    }
+    if (/^Bedroom opal$|^Light_(Kitchen|Dining|MultiFunction)_glow$/.test(mat.name)) this.shades.add(mat);
+    mat.customProgramCacheKey = () => key;
+    mat.onBeforeCompile = (shader, renderer) => {
+      // Reserve the AO chunk while the upstream hook supplies field sampling,
+      // contacts and point-light culling. Keep any other shader extensions.
+      const chunk = '#include <aomap_fragment>';
+      const slot = '/* villa indirect */';
+      shader.fragmentShader = shader.fragmentShader.replace(chunk, slot);
+      before.call(mat, shader, renderer);
+      if (packed) {
+        shader.fragmentShader = shader.fragmentShader.replace('#include <metalnessmap_fragment>',
+          ShaderChunk.metalnessmap_fragment.replace('metalnessMap,', 'roughnessMap,'));
+      }
+      if (shader.uniforms.villaDistance) {
+        shader.uniforms.tableBounds = { value: this.table };
+        shader.uniforms.sofaBounds = { value: this.sofa };
+        shader.uniforms.upperPower = this.upperPower;
+        shader.uniforms.roomPower = { value:this.roomPower };
+        shader.uniforms.livingPower = this.livingPower;
+        // Declare the gallery functions after the distance-field helpers.
+        shader.fragmentShader = shader.fragmentShader.replace('void main() {', localLighting + '\nvoid main() {');
+      }
+      shader.fragmentShader = shader.fragmentShader.replace(slot,
+        shader.uniforms.villaDistance ? chunk + '\n' + indirect : chunk);
+    };
+    mat.needsUpdate = true;
+    this.restore.push(() => {
+      mat.shadowSide = side;
+      mat.emissiveIntensity = strength;
+      mat.customProgramCacheKey = cache;
+      mat.onBeforeCompile = before;
+      mat.needsUpdate = true;
+    });
+  }
+
+  update(delta: number, state: HouseState): void {
+    const day = daylightAt(state.comfort.sunHour);
+    const automatic = state.smart.sceneMode === 'home'
+      ? 1 - MathUtils.smoothstep(day, .06, .52) : 1;
+    // BedroomLighting writes fresh base levels for both lamps and shades each frame.
+    for (const shade of this.shades) shade.emissiveIntensity *= automatic;
+    this.elapsed += delta;
+    const animate = this.elapsed >= 1 / 30 - 1e-6;
+    if (animate) this.elapsed %= 1 / 30;
+    const mode = state.smart.sceneMode;
+    const manual = mode === 'emergency' ? undefined : this.devices?.lamps;
+    const family = manual?.Core_Family_Ceiling;
+    const multi = manual?.Light_MultiFunction;
+    const kitchen = manual?.Light_Kitchen;
+    const dining = manual?.Light_Dining;
+    for (const shade of this.shades) {
+      const on = shade.name === 'Light_Kitchen_glow' ? kitchen :
+        shade.name === 'Light_Dining_glow' ? dining : shade.name === 'Light_MultiFunction_glow' ? multi : undefined;
+      if (on !== undefined) shade.emissiveIntensity = on ? 2.6 : 0;
+    }
+    let occupied: boolean | undefined;
+    const main = this.lamps[4]?.light;
+    for (const [key,{ centre,bounds }] of this.bedroomLights) {
+      const on = manual?.[key];
+      const shade = this.bedroomShades.get(key);
+      if (shade) shade.copy.emissiveIntensity = on == null ? shade.source.emissiveIntensity : on ? 2.1 : 0;
+      if (main && centre.distanceToSquared(main.position)<.001 && (!this.eye || bounds.containsPoint(this.eye))) occupied = on;
+    }
+    const target=Number(state.smart.livingLightOn);
+    const previous=this.livingPower.value;
+    // Bypass fading on initial load and safety / away transitions.
+    this.livingPower.value=mode!=='home' || !Number.isFinite(previous) ? target :
+      previous+MathUtils.clamp(target-previous,-delta*5,delta*5);
+    if(this.livingShade) this.livingShade.emissiveIntensity=this.livingPower.value*2.8;
+    const daylight = day * (.28+.72*state.smart.curtainOpenRatio);
+    const night = day <= .34 || mode === 'emergency';
+    const level = mode === 'home' ? 1-MathUtils.smoothstep(day,.035,.34) : Number(mode === 'emergency');
+    this.upperPower.value = level;
+    this.roomPower.set(family == null ? level : +family, multi == null ? level : +multi, kitchen == null ? -1 : +kitchen, +!night);
+    this.diffuser.emissiveIntensity = 3.1*this.roomPower.x;
+    for (const [room, sky] of this.windows) {
+      const opening = openings[room];
+      if (room === 'living') {
+        if (daylight > 0 && (sky.intensity === 0 || animate)) sky.shadow.needsUpdate = true;
+        sky.intensity = daylight * opening.power;
+        continue;
+      }
+      const lamp = room === 'kitchen' ? ceiling.family : ceiling.multi;
+      if (this.nightPass !== night) {
+        sky.position.fromArray(night ? lamp.from : opening.from);
+        if (night) sky.target.position.copy(sky.position).y -= 2;
+        else sky.target.position.fromArray(opening.to);
+        sky.distance = night ? 5.2 : 8;
+        sky.angle = night ? 1.39 : 1.23;
+        sky.penumbra = night ? .58 : 1;
+        sky.decay = night ? 2 : 0;
+        sky.shadow.intensity = night ? .98 : .84;
+        sky.color.setHex(night ? 0xffdeb4 : 0xe0eeff);
+        sky.shadow.needsUpdate = true;
+      }
+      const ceilingPower = room === 'kitchen' ? this.roomPower.x : this.roomPower.y;
+      const windowPower = room === 'bedroom' && this.devices
+        ? day*(.28+.72*(this.devices.curtains.Curtain_Bedroom_3F_Master ?? .8)) : daylight;
+      sky.intensity = night ? ceilingPower*lamp.power : windowPower * opening.power * MathUtils.smoothstep(day,.34,.56);
+    }
+    this.nightPass = night;
+    this.lamps.forEach((lamp, i) => {
+      const { light, previous } = lamp;
+      if(i===0) light.intensity=9.4*fixtures[0].power*this.livingPower.value;
+      else if (i===2 && dining != null) light.intensity = +dining * 2.85 * fixtures[i].power;
+      else if (i===3 && kitchen != null) light.intensity = +kitchen * 8.6 * fixtures[i].power;
+      else if (i>=4 && occupied != null) light.intensity = +occupied*(i===4 ? 7.8 : 1.1)*fixtures[i]!.power;
+      else light.intensity *= fixtures[i]!.power*automatic;
+      const active = light.intensity > 0;
+      // Only the living and entry fixtures overlap the animated resident.
+      if (active && (!previous.equals(light.position) || (i < 2 && (!lamp.active || animate)))) {
+        light.shadow.needsUpdate = true;
+        previous.copy(light.position);
+      }
+      lamp.active = active;
+    });
+  }
+
+  reset(): void {
+    this.elapsed = 0;
+    this.livingPower.value=NaN;
+    this.upperPower.value = this.diffuser.emissiveIntensity = 0;
+    for (const lamp of this.lamps) lamp.active = false;
+  }
+
+  dispose(): void {
+    for (const undo of this.restore.reverse()) undo();
+    this.restore.length = this.lamps.length = 0;
+    this.shades.clear();
+    this.bedroomLights.clear();
+    this.bedroomShades.clear();
+    this.windows.clear();
+  }
+}
