@@ -1,10 +1,10 @@
 /**
  * 视口状态浮层（成员 A 的 DOM 附属件，不依赖任何 UI 框架）。
  *
- * 它只做三件事：
+ * 视口职责
  * 1. 在加载/降级/失败时给出可读提示，避免“黑屏但没人知道为什么”；
  * 2. 失败时提供重试入口；
- * 3. 提供漫游开关和第一、第三人称切换，保持相机模式独立于 HouseState。
+ * 3. 提供漫游开关、画质和视角切换，保持视口偏好独立于 HouseState。
  *
  * 样式全部走内联属性并优先复用 HUD 的 CSS 变量，既不新增全局样式文件，
  * 也不依赖成员 C 的样式表。
@@ -12,6 +12,8 @@
 import type { ScenePhase } from './HouseScene';
 
 export interface NavigationControl {
+  smooth?(): boolean;
+  setSmooth?(enabled:boolean): void;
   thirdPerson?(): boolean;
   toggleView?(): void;
   get(): 'orbit' | 'walk';
@@ -43,6 +45,7 @@ export class SceneStatusOverlay {
   private readonly title: HTMLParagraphElement;
   private readonly detail: HTMLParagraphElement;
   private readonly retryButton: HTMLButtonElement;
+  private readonly qualityButton: HTMLButtonElement;
   private readonly viewButton: HTMLButtonElement;
   private readonly walkButton: HTMLButtonElement;
   private readonly options: SceneStatusOverlayOptions;
@@ -113,16 +116,32 @@ export class SceneStatusOverlay {
     });
     this.viewButton = this.walkButton.cloneNode(false) as HTMLButtonElement;
     this.viewButton.style.bottom = '60px';
+    this.qualityButton = this.walkButton.cloneNode(false) as HTMLButtonElement;
+    this.qualityButton.style.bottom = '104px';
+    this.qualityButton.addEventListener('click', () => {
+      const controls=this.options.navigation;
+      controls.setSmooth?.(!controls.smooth?.());
+      this.syncQuality();
+    });
     this.viewButton.addEventListener('click', () => this.toggleView());
     this.walkButton.addEventListener('click', () => this.toggleNavigation());
     document.addEventListener('keydown', this.onKeyDown);
 
     this.card.append(this.title, this.detail, this.retryButton);
-    this.root.append(this.card, this.walkButton, this.viewButton);
+    this.root.append(this.card, this.walkButton, this.viewButton, this.qualityButton);
     parent.append(this.root);
   }
 
+  private syncQuality(): void {
+    const smooth=this.options.navigation.smooth?.();
+    this.qualityButton.textContent=smooth ? '画质 · 流畅' : '画质 · 精细';
+    this.qualityButton.title=smooth ? '切换至精细画质，提升分辨率与抗锯齿' : '切换至流畅画质，减少切换房间时的渲染负担';
+  }
+
   setPhase(phase: ScenePhase, detail?: string): void {
+    this.qualityButton.style.display=this.options.navigation.setSmooth &&
+      (phase==='ready' || phase==='degraded') ? 'block' : 'none';
+    this.syncQuality();
     this.viewButton.style.display = this.options.navigation.toggleView &&
       (phase === 'ready' || phase === 'degraded') ? 'block' : 'none';
     if (phase === 'ready') {

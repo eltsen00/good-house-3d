@@ -19,10 +19,14 @@ import { ContactShadows } from './environment/ContactShadows';
 import { FacadeGlass } from './environment/FacadeGlass';
 import { installPatioAccess } from './environment/PatioAccess';
 import type { InteriorDetail } from './environment/InteriorDetail';
+import { RoomShadows } from './environment/RoomShadows';
 import { VillaDoors } from './environment/VillaDoors';
 import type { VillaDevices } from '../modules/interaction/VillaDevices';
 import { deviceAction } from '../modules/interaction/VillaDevices';
 import { LightingTime, lightModules } from './environment/LightingTime';
+
+type RenderModule = FeatureModule & { setSmooth?(enabled: boolean): void };
+const qualityKey = 'villa.renderQuality';
 
 export type ViewerStatus = 'running' | 'paused' | 'hidden' | 'zero-size' | 'context-lost' | 'disposed';
 
@@ -110,6 +114,23 @@ export class HouseViewer {
   private resetRequested = false;
   private snapshot: HTMLCanvasElement | null = null;
   private userPaused = false;
+  private smoothMode = false;
+  get smooth(): boolean { return this.smoothMode; }
+
+  setSmooth(enabled: boolean): void {
+    if (this.disposed || this.options.debug || this.smoothMode===enabled) return;
+    this.smoothMode=enabled;
+    try { localStorage.setItem(qualityKey,enabled?'smooth':'quality'); } catch { /* session only */ }
+    this.clearSnapshot();
+    this.contacts?.setSmooth(enabled);
+    for (const module of this.modules.values()) (module as RenderModule).setSmooth?.(enabled);
+    const shadow=this.sun.shadow;
+    shadow.mapSize.setScalar(Math.min(enabled?2048:4096,this.renderer.capabilities.maxTextureSize));
+    // Keep the sampler bound at night. Three resizes this 2D target on
+    // the next sun pass without changing the number of shadow lights.
+    shadow.needsUpdate=true;
+    this.resize();
+  }
   private contextLost = false;
   private disposed = false;
   private width = 0;
@@ -117,6 +138,10 @@ export class HouseViewer {
 
   constructor(private readonly container: HTMLElement, private readonly options: HouseViewerOptions = {}) {
     // 若 WebGL 不可用，构造会抛出，由挂载方展示可恢复错误；不会启动 RAF。
+    if (!options.debug) {
+      this.smoothMode=true;
+      try { this.smoothMode=localStorage.getItem(qualityKey)!=='quality'; } catch { /* storage unavailable */ }
+    }
     const canvas = document.createElement('canvas');
     const context = canvas.getContext('webgl2', { antialias: true, powerPreference: 'high-performance' });
     if (!context) throw new Error('当前浏览器无法创建 WebGL 2 上下文。');
@@ -145,7 +170,7 @@ export class HouseViewer {
     this.sun.name = 'Core_Sun';
     this.sun.position.set(8, 12, 6);
     this.sun.castShadow = true;
-    const shadowSize = options.debug ? 2048 : Math.min(4096,this.renderer.capabilities.maxTextureSize);
+    const shadowSize = options.debug || this.smoothMode ? 2048 : Math.min(4096,this.renderer.capabilities.maxTextureSize);
     this.sun.shadow.mapSize.setScalar(shadowSize);
     this.sun.shadow.bias = -0.00015;
     this.sun.shadow.camera.left = -18;
@@ -318,6 +343,7 @@ export class HouseViewer {
     if (this.modules.has(module.id) || module.id === this.picker.id) throw new Error(`模块 id 重复：${module.id}`);
     try {
       module.init(this.scene, this.model.root);
+      (module as RenderModule).setSmooth?.(this.smoothMode);
       this.modules.set(module.id, module);
     } catch (error) {
       module.dispose();
@@ -350,6 +376,7 @@ export class HouseViewer {
       this.devices = devices;
       this.doors = new VillaDoors(devices,this.walker);
       this.registerModule(this.doors);
+      this.registerModule(new RoomShadows());
       const interior = this.modules.get('interior-detail') as InteriorDetail | undefined;
       interior?.fitout?.connect(this.walker);
     }
@@ -371,6 +398,7 @@ export class HouseViewer {
     if (!this.renderer.extensions.has('EXT_color_buffer_float')) return;
     if (this.modelRoot) this.glass ??= new FacadeGlass(this.modelRoot);
     this.contacts ??= new ContactShadows();
+    this.contacts.setSmooth(this.smoothMode);
     await this.contacts.prepare(this.renderer, this.scene, this.camera);
   }
 
@@ -422,7 +450,7 @@ export class HouseViewer {
       this.leaveWalk();
       this.rig.goToPose({position:[3.58,2.48,4.42],target:[1.4,.59,1.68]},0);
     } else this.goToPreset(id, 0);
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (this.smoothMode || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const snapshot = document.createElement('canvas');
     snapshot.width = this.canvas.width;
     snapshot.height = this.canvas.height;
@@ -674,10 +702,11 @@ export class HouseViewer {
     this.height = this.container.clientHeight;
     if (this.width > 0 && this.height > 0) {
       const native = Math.min(window.devicePixelRatio || 1, 2);
-      const scale = Math.sqrt((2560*1440)/(this.width*this.height));
+      const budget = this.smoothMode ? 1920*1080 : 2560*1440;
+      const scale = Math.sqrt(budget/(this.width*this.height));
       // Apply the pixel budget after DPR. Otherwise a 2x display allocates
       // a 4K multisample HDR buffer even when the CSS viewport is only 1080p.
-      const ratio = this.options.debug ? native : Math.min(scale, Math.max(native, 1.5));
+      const ratio = this.options.debug ? native : Math.min(scale, this.smoothMode ? native : Math.max(native, 1.5));
       if (this.renderer.getPixelRatio() !== ratio) this.renderer.setPixelRatio(ratio);
       this.renderer.setSize(this.width, this.height, false);
       this.camera.aspect = this.width / this.height;
@@ -707,6 +736,12 @@ export class HouseViewer {
   private readonly renderFrame = (time: number): void => {
     this.raf = 0;
     if (this.status !== 'running') return;
+    // Follow display cadence, leaving the GPU time for newly visible rooms.
+    // 165 Hz -> 55, 144 Hz -> 72, 120 Hz -> 60, 60 Hz -> 60.
+    if (this.smoothMode && this.lastTime!==null && time-this.lastTime<12.8) {
+      this.raf=requestAnimationFrame(this.renderFrame);
+      return;
+    }
     const deltaSeconds = this.lastTime === null ? 0 : Math.min(Math.max((time - this.lastTime) / 1000, 0), 0.1);
     this.lastTime = time;
     try {
@@ -734,6 +769,7 @@ export class HouseViewer {
           if (!prev) this.goToPreset(next, 0);
           else if (!this.walker.active && (prev === 'overview' || prev === 'roof') &&
                    (next === 'overview' || next === 'roof')) this.goToPreset(next);
+          else if (this.smoothMode) this.switchRoom(next);
           else roomCut = next;
           this.lastStatePreset = next;
         }

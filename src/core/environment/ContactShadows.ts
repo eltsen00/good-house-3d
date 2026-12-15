@@ -25,6 +25,7 @@ const depth = /* glsl */ `
 // Reconstruct a view-space hemisphere from the nearest connected neighbours.
 // The shorter depth step avoids silhouettes casting halos across the room.
 const occlusion = depth + /* glsl */ `
+  uniform bool fastMode;
   uniform vec2 inverseFocal;
   uniform vec2 pixel;
   vec3 positionAt(vec2 uv) {
@@ -49,8 +50,9 @@ const occlusion = depth + /* glsl */ `
     vec2 dir = vec2(cos(phi),sin(phi));
     vec2 radius = .5 * min(.72/z,.36) / inverseFocal;
     float sum = 0.;
-    for (int i=0; i<32; ++i) {
-      float r = (float(i)+.5)/32.;
+    int count = fastMode ? 16 : 32;
+    for (int i=0; i<count; ++i) {
+      float r = (float(i)+.5)/float(count);
       vec2 uv = uvScreen + radius*dir*(.018+.982*r*r);
       dir = mat2(-.73737,.67549,-.67549,-.73737)*dir;
       if (any(lessThan(uv,vec2(0.))) || any(greaterThan(uv,vec2(1.)))) continue;
@@ -60,7 +62,7 @@ const occlusion = depth + /* glsl */ `
       sum += h*(1.-smoothstep(.08,.83,d));
     }
     // Keep near-contact relief but limit the second darkening of wall seams.
-    float ao = max(.58,exp(-3.45*sum/32.));
+    float ao = max(.58,exp(-3.45*sum/float(count)));
     gl_FragColor = vec4(mix(ao,1.,smoothstep(9.,14.,z)),z,0.,1.);
   }
 `;
@@ -72,6 +74,7 @@ const composite = depth + /* glsl */ `
   uniform sampler2D contactBuffer;
   uniform vec2 stepUV;
   uniform bool indoors;
+  uniform bool fastMode;
   void main() {
     gl_FragColor = texture2D(colorBuffer,uvScreen);
     float z = viewDepth(uvScreen);
@@ -82,8 +85,9 @@ const composite = depth + /* glsl */ `
     }
     if (indoors) {
       float total = 0., weight = 0.;
-      for (int y=-2; y<=2; ++y) {
-        for (int x=-2; x<=2; ++x) {
+      int radius = fastMode ? 1 : 2;
+      for (int y=-radius; y<=radius; ++y) {
+        for (int x=-radius; x<=radius; ++x) {
           vec2 d = vec2(float(x),float(y));
           vec2 sampleAO = textureLod(contactBuffer,uvScreen + d*stepUV,0.).rg;
           float w = exp(-.27*dot(d,d) - abs(z-sampleAO.y)/(.012+.009*z));
@@ -109,6 +113,7 @@ export class ContactShadows {
   private readonly size = new Vector2();
   private readonly uniforms = {
     indoors: { value: false },
+    fastMode: { value: false },
     clipRange: { value: new Vector2() }, inverseFocal: { value: new Vector2() },
     pixel: { value: new Vector2() }, stepUV: { value: new Vector2() },
     zBuffer: { value: this.beauty.depthTexture }, colorBuffer: { value: this.beauty.texture },
@@ -117,6 +122,15 @@ export class ContactShadows {
   private readonly sample = this.material(occlusion);
   private readonly output = this.material(composite);
   private readonly quad = new FullScreenQuad(this.sample);
+
+  setSmooth(enabled:boolean) {
+    if (this.uniforms.fastMode.value===enabled) return;
+    this.uniforms.fastMode.value=enabled;
+    // The depth texture and HDR target are reused. Only a manual quality
+    // change switches multisampling, never a door crossing or a light toggle.
+    this.beauty.dispose();
+    this.beauty.samples=enabled?0:4;
+  }
 
   private material(fragmentShader: string): ShaderMaterial {
     return new ShaderMaterial({

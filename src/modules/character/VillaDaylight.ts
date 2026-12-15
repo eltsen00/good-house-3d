@@ -13,6 +13,8 @@ export class VillaDaylight implements FeatureModule {
   private scene?: Scene;
   private sun?: DirectionalLight;
   private shadowElapsed = 0;
+  private smooth = false;
+  setSmooth(enabled:boolean) { this.smooth = enabled; }
   private lastHour = Number.NaN;
 
   constructor(private readonly panorama: Texture) {}
@@ -50,7 +52,8 @@ export class VillaDaylight implements FeatureModule {
     }
     // Reuse the shadow map between animation samples when the sun is stationary.
     if (!this.sun || !(delta > 0)) return;
-    const interval = state.character.currentAction === 'Idle' ? 1 / 30 : 1 / 60;
+    const idle = state.character.currentAction === 'Idle';
+    const interval = this.smooth ? (idle ? 1/10 : 1/24) : (idle ? 1/30 : 1/60);
     this.shadowElapsed += delta;
     if (this.shadowElapsed + 1e-6 >= interval) {
       this.sun.shadow.needsUpdate = true;

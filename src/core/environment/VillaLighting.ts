@@ -185,8 +185,10 @@ export class VillaLighting implements FeatureModule {
   readonly id = 'villa-lighting';
   private readonly restore: (() => void)[] = [];
   private readonly shades = new Set<MeshStandardMaterial>();
-  private readonly lamps: { light: PointLight; previous: Vector3; active: boolean; nearResident?: boolean }[] = [];
+  private readonly lamps: { light: PointLight; previous: Vector3; active: boolean; prepared?: boolean; nearResident?: boolean }[] = [];
   private elapsed = 0;
+  private smooth = false;
+  setSmooth(enabled:boolean) { this.smooth=enabled; }
   private following = false;
   private lastPose?: string;
   private residentVisible = true;
@@ -501,7 +503,7 @@ export class VillaLighting implements FeatureModule {
     const changed = following !== this.following || this.lastPose !== pose || visible !== this.residentVisible;
     this.lastPose = pose;
     this.residentVisible = visible;
-    const interval = pose === 'Idle' ? 1 / 6 : 1 / 30;
+    const interval = pose === 'Idle' ? 1 / 6 : (this.smooth ? 1 / 20 : 1 / 30);
     this.elapsed += delta;
     const animate = changed || this.elapsed >= interval - 1e-6;
     if (animate) this.elapsed = changed ? 0 : this.elapsed % interval;
@@ -575,12 +577,13 @@ export class VillaLighting implements FeatureModule {
       else this.nearbyWindows.delete(sky);
     }
     this.nightPass = night;
+    let roomBudget = 1;
     this.lamps.forEach((lamp, i) => {
       const { light, previous } = lamp;
       if(i===0) light.intensity=9.4*fixtures[0].power*this.livingPower.value;
       else if (i===2 && dining != null) light.intensity = +dining * 2.85 * fixtures[i].power;
       else if (i===3 && kitchen != null) light.intensity = +kitchen * 8.6 * fixtures[i].power;
-      else if (i>=4 && occupied != null) light.intensity = +occupied*(i===4 ? 7.8 : 1.1)*fixtures[i]!.power;
+      else if (i>=4 && occupied != null && !main?.userData.prepareRoom) light.intensity = +occupied*(i===4 ? 7.8 : 1.1)*fixtures[i]!.power;
       else if (i === 5 && light.distance > 4) light.intensity *= fixtures[4].power*automatic;
       else light.intensity *= fixtures[i]!.power*automatic;
       if (i === 2 && this.diningGlass) this.diningGlass.emissiveIntensity = light.intensity;
@@ -590,11 +593,35 @@ export class VillaLighting implements FeatureModule {
       const near = following
         ? light.position.distanceToSquared(this.residentCentre) < (light.distance + 1) ** 2
         : i < 2;
-      if (active && (!lamp.active || !previous.equals(light.position) ||
+      const moved = !previous.equals(light.position);
+      const prepare = this.smooth && i>=4 && light.userData.prepareRoom;
+      // Three renders all six faces of a point shadow even with intensity=0.
+      // Warm one private fixture per frame on approach. On instant teleports,
+      // hold a pending lamp dark instead of sampling the previous room's map.
+      if (this.smooth && i>=4 && (active || prepare) && moved) {
+        if (!roomBudget) {
+          light.intensity=0;
+          lamp.active=false;
+          lamp.prepared=false;
+          return;
+        }
+        roomBudget--;
+        light.shadow.needsUpdate=true;
+        previous.copy(light.position);
+        lamp.prepared=!!prepare;
+      } else if (active && ((!lamp.active && !lamp.prepared) || moved ||
           near !== lamp.nearResident || (near && animate))) {
         light.shadow.needsUpdate = true;
         previous.copy(light.position);
       }
+      // A short step back through the same doorway reuses the parked map.
+      // KitchenFitout invalidates its two maps on actual cabinet motion.
+      // A switch alone changes brightness, not the depth of the room.
+      if (this.smooth && i>=2 && lamp.active && !active && !moved && !near && !lamp.nearResident) {
+        lamp.prepared=true;
+      }
+      if (near && !active && !prepare) lamp.prepared=false;
+      if (active) lamp.prepared=false;
       lamp.nearResident = near;
       lamp.active = active;
     });
@@ -605,7 +632,7 @@ export class VillaLighting implements FeatureModule {
     this.livingPower.value=NaN;
     this.upperPower.value = this.diffuser.emissiveIntensity = this.studyShade.emissiveIntensity = 0;
     if (this.diningGlass) this.diningGlass.emissiveIntensity = 0;
-    for (const lamp of this.lamps) lamp.active = false;
+    for (const lamp of this.lamps) lamp.active = lamp.prepared = false;
   }
 
   dispose(): void {

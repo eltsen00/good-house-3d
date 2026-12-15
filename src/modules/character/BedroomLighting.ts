@@ -35,6 +35,20 @@ export class BedroomLighting implements FeatureModule {
   private readonly cool = new Color(0xfff8ef);
   private readonly shades = new Map<MeshStandardMaterial, number>();
   private room?: Room;
+  private smooth=false;
+  setSmooth(enabled:boolean) { this.smooth=enabled; }
+
+  // Reposition only unused shadow slots. Keep the current candidate until
+  // another room is clearly closer, including when standing in a doorway.
+  private approach(): Room | undefined {
+    let candidate:Room|undefined, best=.95;
+    for (const room of this.rooms) {
+      const distance=room.bounds.distanceToPoint(this.camera.position);
+      const cost=distance+(room===this.room ? 0 : .12);
+      if (cost<best) { best=cost; candidate=room; }
+    }
+    return candidate;
+  }
 
   constructor(private readonly camera: Camera) {}
 
@@ -83,15 +97,19 @@ export class BedroomLighting implements FeatureModule {
     this.kitchen.intensity = 8.6 * power;
 
     const next = this.rooms.find(room => room.bounds.containsPoint(this.camera.position));
-    if (next !== this.room) {
-      this.room = next;
-      this.left.distance = next?.bath ? 4.8 : 1.85;
-      if (next) {
-        this.main.position.copy(next.positions[0]!);
-        this.left.position.copy(next.positions[1]!);
-        if (next.positions[2]) this.right.position.copy(next.positions[2]);
+    const target = next ?? (this.smooth ? this.approach() : undefined);
+    if (target !== this.room) {
+      this.room = target;
+      this.left.distance = target?.bath ? 4.8 : 1.85;
+      if (target) {
+        this.main.position.copy(target.positions[0]!);
+        this.left.position.copy(target.positions[1]!);
+        if (target.positions[2]) this.right.position.copy(target.positions[2]);
       }
     }
+    const prepare = !!target && !next && (power>0 || sleep);
+    this.main.userData.prepareRoom = this.left.userData.prepareRoom = prepare;
+    this.right.userData.prepareRoom = prepare && !target?.bath;
     this.main.color.copy(next?.bath ? this.cool : this.living.color);
     this.main.intensity = next ? (next.bath ? 2.85 : 7.8) * power : 0;
     this.left.color.setHex(next?.bath ? 0xfff8ef : 0xffbc7b);

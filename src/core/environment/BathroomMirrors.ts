@@ -27,6 +27,12 @@ export class BathroomMirrors implements FeatureModule {
     scene.add(this.mirror);
   }
 
+  setSmooth(enabled:boolean) {
+    const target = this.mirror.getRenderTarget();
+    target.samples = enabled ? 0 : 2;
+    target.setSize(enabled ? 768 : 1280,enabled ? 576 : 960);
+  }
+
   update(): void {
     const eye = this.camera.position;
     this.mirror.visible = false;

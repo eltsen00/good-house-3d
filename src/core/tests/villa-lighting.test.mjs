@@ -3,7 +3,7 @@ import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import {
-  Box3, BoxGeometry, Group, Mesh, MeshStandardMaterial, Object3D, PerspectiveCamera, Scene, ShaderLib, Texture,
+  Box3, BoxGeometry, Group, Mesh, MeshStandardMaterial, Object3D, PerspectiveCamera, PointLight, Scene, ShaderLib, Texture,
 } from 'three';
 
 const server = await createServer({
@@ -12,6 +12,7 @@ const server = await createServer({
 });
 after(() => server.close());
 const { installFixtures } = await server.ssrLoadModule('/src/core/environment/FixtureMounts.ts');
+const { RoomShadows } = await server.ssrLoadModule('/src/core/environment/RoomShadows.ts');
 const { VillaLighting } = await server.ssrLoadModule('/src/core/environment/VillaLighting.ts');
 const { BathroomMirrors } = await server.ssrLoadModule('/src/core/environment/BathroomMirrors.ts');
 const { BedroomLighting } = await server.ssrLoadModule('/src/modules/character/BedroomLighting.ts');
@@ -295,4 +296,78 @@ test('porch stays clear of the shutter, suspended channels reach the slabs and t
   detail.traverse(o=>o.geometry?.dispose());
   mat.dispose();
   original.dispose();
+});
+
+test('private lights prepare one shadow per frame outside a doorway without lighting the hallway', () => {
+  const scene=new Scene(), root=new Group(), camera=new PerspectiveCamera();
+  root.userData.bedroomLights=[0,6.3,-3,-1,4.8,-4,1,4.8,-4];
+  root.userData.bedroomBounds=[-2,3.6,-5,2,6.6,-.5];
+  scene.add(root);
+  const base=new BedroomLighting(camera), lighting=new VillaLighting({lamps:{},curtains:{}},camera.position);
+  base.init(scene,root);
+  lighting.init(scene,root);
+  base.setSmooth(true);
+  lighting.setSmooth(true);
+  const state={smart:{sceneMode:'home',livingLightOn:false,lightColorTemp:3500,curtainOpenRatio:1},comfort:{sunHour:21}};
+  const lights=scene.children.filter(o=>o.isPointLight);
+  const privateLights=lights.slice(4);
+  function frame(){
+    for (const light of lights) light.shadow.needsUpdate=false;
+    base.update(1/55,state);
+    lighting.update(1/55,state);
+    return privateLights.map(light=>light.shadow.needsUpdate);
+  }
+  camera.position.set(0,5.3,.1);
+  for(let i=0;i<3;i++){
+    assert.deepEqual(frame(),[0,1,2].map(j=>i===j));
+    assert.ok(privateLights.every(light=>light.intensity===0));
+  }
+  camera.position.z=-1;
+  assert.deepEqual(frame(),[false,false,false]);
+  assert.ok(privateLights.every(light=>light.intensity>0));
+  camera.position.z=.05;
+  frame();
+  camera.position.z=-1;
+  assert.deepEqual(frame(),[false,false,false]);
+  camera.position.set(1.4,1.65,-3);
+  assert.deepEqual(frame(),[true,false,false]);
+  assert.equal(privateLights[1].intensity,0);
+  assert.deepEqual(frame(),[false,true,false]);
+  assert.ok(privateLights[1].intensity>0);
+  lighting.dispose();
+  base.dispose();
+});
+
+test('indoor shadows ignore the garden and other storeys while preserving daylight, slab and picker layers', () => {
+  const scene=new Scene(),root=new Group(),woodland=new Group(),resident=new Group();
+  const light=new PointLight();
+  light.castShadow=true;
+  light.position.y=3.11;
+  woodland.name='Core_Woodland';
+  resident.name='Character_Resident';
+  const shape=new BoxGeometry(1,.3,1), mat=new MeshStandardMaterial();
+  function part(parent,y) {
+    const o=new Mesh(shape,mat);
+    o.position.y=y;
+    o.castShadow=true;
+    parent.add(o);
+    return o;
+  }
+  scene.add(root,light,woodland);
+  root.add(resident);
+  const first=part(root,1),second=part(root,4.8),slab=part(root,3.45),tree=part(woodland,2),person=part(resident,5);
+  const filter=new RoomShadows();
+  filter.init(scene,root);
+  const all=[first,second,slab,tree,person], visible=()=>all.map(m=>light.shadow.camera.layers.test(m.layers));
+  assert.deepEqual(visible(),[true,false,true,false,true]);
+  light.position.y=6.3;
+  filter.update();
+  assert.deepEqual(visible(),[false,true,true,false,true]);
+  assert.ok(all.every(m=>m.layers.isEnabled(0)));
+  filter.dispose();
+  assert.equal(light.shadow.camera.layers.mask,1);
+  assert.ok(all.every(m=>m.layers.mask===1));
+  shape.dispose();
+  mat.dispose();
+  light.dispose();
 });

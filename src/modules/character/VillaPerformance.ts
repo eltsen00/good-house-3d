@@ -10,6 +10,13 @@ export class VillaPerformance implements FeatureModule {
   private elapsed = 0;
   private frames = 0;
   private headroom = 0;
+  private slowWindows = 0;
+  private smooth = false;
+
+  setSmooth(enabled:boolean) {
+    this.smooth=enabled;
+    this.reset();
+  }
   private nativeRatio = 1;
   private ratio = 1;
 
@@ -77,7 +84,12 @@ export class VillaPerformance implements FeatureModule {
     // Adjust only the WebGL buffer, leaving HUD, camera, textures and lighting intact.
     // A sustained surplus is required to scale back up after an expensive view.
     this.headroom = fps > 52 ? this.headroom + 1 : 0;
-    if (fps >= 30 && this.headroom < 3) return;
+    this.slowWindows = fps < 30 ? this.slowWindows + 1 : 0;
+    // One slow room entry must not trigger an HDR framebuffer reallocation.
+    // In smooth mode wait for sustained overload and avoid cycling back up
+    // while crossing between light and heavy rooms.
+    if (this.smooth ? this.slowWindows < 3 : fps >= 30 && this.headroom < 3) return;
+    this.slowWindows=0;
     const pixels = renderer.domElement.width * renderer.domElement.height;
     if (!pixels) return;
     const floor = Math.min(this.nativeRatio, Math.max(.55, this.ratio * Math.sqrt(921600 / pixels)));
@@ -90,7 +102,7 @@ export class VillaPerformance implements FeatureModule {
   }
 
   reset(): void {
-    this.frames = this.elapsed = this.headroom = 0;
+    this.frames = this.elapsed = this.headroom = this.slowWindows = 0;
   }
 
   dispose(): void {
