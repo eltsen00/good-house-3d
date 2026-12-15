@@ -1,10 +1,11 @@
 import { Box3, Color, MathUtils, Mesh, MeshStandardMaterial, PointLight, Vector3 } from 'three';
 import type { Camera, Object3D, Scene } from 'three';
 import type { FeatureModule, HouseState } from '../../types/houseState';
-import { bathCeilings, bedroomEmitters, fixedEmitters } from './FixtureLayout';
+import { bathCeilings, bedroomEmitters, bedroomLightKey, fixedEmitters } from './FixtureLayout';
 import { daylightAt } from './VillaDaylight';
 
 interface Room {
+  key: string;
   bounds: Box3;
   positions: Vector3[];
   bath?: boolean;
@@ -13,6 +14,7 @@ interface Room {
 function bath(ceiling: typeof bathCeilings[number]): Room {
   const [x, floor, z] = ceiling.room;
   return {
+    key: 'Bath_Vanity_'+ceiling.name,
     bounds: new Box3().setFromCenterAndSize(new Vector3(x, floor + 1.5, z), new Vector3(2.18, 3, 2.92)),
     positions: ceiling.z.map(depth => new Vector3(ceiling.x, ceiling.y - .065, depth)),
     bath: true,
@@ -64,6 +66,7 @@ export class BedroomLighting implements FeatureModule {
         && Array.isArray(bounds) && bounds.length === 6 && bounds.every(Number.isFinite)) {
         const sources = bedroomEmitters(node.name, lamps);
         this.rooms.push({
+          key: bedroomLightKey(node.name),
           bounds: new Box3().setFromArray(bounds),
           positions: [0, 3, 6].map(offset => new Vector3().fromArray(sources, offset)),
         });
@@ -97,6 +100,9 @@ export class BedroomLighting implements FeatureModule {
     this.kitchen.intensity = 8.6 * power;
 
     const next = this.rooms.find(room => room.bounds.containsPoint(this.camera.position));
+    // A shadow target can be prepared from the corridor. Only the
+    // room actually entered powers its diffusers and automatic switch.
+    this.main.userData.occupiedFixture = next?.key;
     const target = next ?? (this.smooth ? this.approach() : undefined);
     if (target !== this.room) {
       this.room = target;
@@ -119,6 +125,7 @@ export class BedroomLighting implements FeatureModule {
 
   reset(): void {
     this.room = undefined;
+    this.main.userData.occupiedFixture = undefined;
     for (const light of this.lights) light.intensity = 0;
     for (const [material, strength] of this.shades) material.emissiveIntensity = strength;
   }

@@ -3,7 +3,7 @@ import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import { createPinia, setActivePinia } from 'pinia';
-import { BoxGeometry, Group, Mesh, MeshStandardMaterial, Ray, Scene, Vector3 } from 'three';
+import { BoxGeometry, Group, Mesh, MeshStandardMaterial, Ray, Raycaster, Scene, Vector3 } from 'three';
 import { Capsule } from 'three/addons/math/Capsule.js';
 
 const server = await createServer({
@@ -135,6 +135,44 @@ test('local controls share existing Pinia actions and reset without crossing flo
   assert.equal(devices.open.Entry_Door,false);
   devices.resetVilla();
   for(const map of [devices.open,devices.blocked,devices.running,devices.lamps,devices.curtains])assert.deepEqual(map,{});
+});
+
+test('a bedroom switch in the hall offers to turn on its unoccupied night lamp', () => {
+  setActivePinia(createPinia());
+  const devices=useVillaDevices(), store=useHouseStore();
+  const key='Light_Bedroom_2F_B', item=byNode.get(key);
+  store.setSunHour(24);
+  assert.equal(deviceAction(item,devices,store.$state),'开灯');
+  devices.toggle(item);
+  assert.equal(devices.lamps[key],true);
+  assert.equal(deviceAction(item,devices,store.$state),'关灯');
+  devices.resetRooms();
+  devices.occupiedBedroom=key;
+  assert.equal(deviceAction(item,devices,store.$state),'关灯');
+});
+
+test('the kitchen return closes the gap from the stair enclosure to the rear wall', t=>{
+  setActivePinia(createPinia());
+  const root=new Group(), parts=new Group(), mill=new Group(), stair=new Group(), undo=[];
+  stair.name='Stair_Enclosure_1';
+  mill.name='Kitchen_Millwork';
+  const wall=new MeshStandardMaterial({name:'Warm Off White'}), tile=new MeshStandardMaterial({name:'Warm Ceramic Tile'});
+  const g=new BoxGeometry(.1,.1,.1);
+  stair.add(new Mesh(g,wall));
+  mill.add(new Mesh(g,tile));
+  root.add(stair,mill,parts);
+  new KitchenFitout(parts,useVillaDevices(),root,undo);
+  t.after(()=>{
+    parts.traverse(o=>o.geometry?.dispose());
+    for(const f of undo.reverse()) f();
+    wall.dispose(); tile.dispose(); g.dispose();
+  });
+  parts.updateMatrixWorld(true);
+  const patch=parts.getObjectByName('Core_KitchenReturn');
+  for (const y of [.25,1.3,1.67,2.15,2.7,3.2]) for (const z of [-5.56,-5.485,-5.29,-5.11,-5.033]) {
+    const ray=new Raycaster(new Vector3(-2.81,y,z),new Vector3(1,0,0),0,.5);
+    assert.ok(ray.intersectObject(patch).some(hit=>hit.object.material===wall));
+  }
 });
 
 test('teardown restores original GLB transforms and leaves no animated groups behind', t=>{

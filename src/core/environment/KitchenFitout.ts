@@ -1,4 +1,4 @@
-import { Box3, CylinderGeometry, DoubleSide, Group, Mesh, MeshStandardMaterial, PointLight, TorusGeometry, Vector3 } from 'three';
+import { Box3, BoxGeometry, CylinderGeometry, DoubleSide, Group, Mesh, MeshStandardMaterial, PointLight, TorusGeometry, Vector3 } from 'three';
 import type { Object3D } from 'three';
 import type { VillaDevices } from '../../modules/interaction/VillaDevices';
 import { DoorBarrier } from '../navigation/DoorBarrier';
@@ -69,6 +69,7 @@ export class KitchenFitout {
     this.fridge();
     this.storage();
     this.prep();
+    this.hoodWall(root, mill);
     this.hood();
     this.bathrooms(root);
   }
@@ -277,6 +278,29 @@ export class KitchenFitout {
     a.box(milk,[.268,2.104,0],[.535,.89,.04]);
     a.box(gold,[.463,1.828,-.041],[.018,.181,.053]);
     a.finish();
+  }
+
+  private hoodWall(root:Object3D, mill:Object3D) {
+    // Close the gap between the stair enclosure (z=-5.032) and the
+    // kitchen lining (z=-5.565). Reuse both finishes from the GLB.
+    const stair = root.getObjectByName('Stair_Enclosure_1');
+    const wall = stair?.children.find(n=>n instanceof Mesh && n.material.name==='Warm Off White');
+    if (!(wall instanceof Mesh)) return;
+    const p = new Parts('Core_KitchenReturn',this.parent);
+    p.add(wall.material,new BoxGeometry(.098,3.32,.536).translate(-2.351,1.66,-5.298));
+    // Continuous finish across the two stair-wall seams above the hob.
+    p.add(wall.material,new BoxGeometry(.012,3.32,.698).translate(-2.402,1.66,-5.216));
+    const tile = mill.children.find(n=>n instanceof Mesh && n.material.name==='Warm Ceramic Tile');
+    if (tile instanceof Mesh) {
+      // Continue the four courses around the corner to the counter edge.
+      p.add(wall.material,new BoxGeometry(.055,1.051,.628).translate(-2.4335,1.4735,-5.251));
+      p.box(this.m.steel,[-2.437,1.4735,-4.934],[.058,1.051,.008],.002);
+      for (let i=0;i<7;i++) for (let j=0;j<4;j++) {
+        p.box(tile.material,[-2.463,1.079375+j*.26275,-5.506+(i+.5)*.0813],
+          [.008,.261,.0795],.0012);
+      }
+    }
+    p.finish();
   }
 
   private hood(){

@@ -2,7 +2,7 @@ import { BackSide, Box3, CylinderGeometry, Group, MathUtils, Mesh, MeshStandardM
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Object3D, Scene } from 'three';
 import type { FeatureModule, HouseState } from '../../types/houseState';
-import { bedroomEmitters, fixedEmitters } from '../../modules/character/FixtureLayout';
+import { bathCeilings, bedroomEmitters, bedroomLightKey, fixedEmitters } from '../../modules/character/FixtureLayout';
 import { fixtureDispatch, sampleFitting } from './FixtureLight';
 import { daylightAt } from '../../modules/character/VillaDaylight';
 import type { VillaDevices } from '../../modules/interaction/VillaDevices';
@@ -42,6 +42,9 @@ const localLighting = /* glsl */ `
   uniform float upperPower;
   uniform vec4 roomPower;
   uniform float livingPower;
+  uniform int remoteCount;
+  uniform vec3 remoteCentres[6];
+  uniform vec4 remoteBounds[6];
 
   // The fixtures share the room's distance volume for short shadow rays.
   float fixtureLight(vec3 p, vec3 n, vec3 lamp, vec3 axis) {
@@ -126,6 +129,17 @@ const indirect = /* glsl */ `
       reflectedLight.directDiffuse += diffuseColor.rgb*(1.-metalnessFactor)*visibility *
         villaTint*livingPower*(cove*.44+wall*.37);
     }
+    // A manually switched or emergency bedroom remains lit from the
+    // corridor. Reuse the distance field instead of another shadow map.
+    for (int i=0; i<remoteCount; ++i) {
+      vec3 lamp = remoteCentres[i];
+      vec4 b = remoteBounds[i];
+      if (p.y>lamp.y+.20 || p.y<lamp.y-3.05 ||
+          p.x<b.x || p.z<b.y || p.x>b.z || p.z>b.w) continue;
+      if (p.y<3.34 && p.x<2.22 && p.z< -2.50) continue; // adjoining bathroom
+      float pool = 5.6*downlight(p,n,lamp)+.14*visibility;
+      reflectedLight.directDiffuse += diffuseColor.rgb*(1.-metalnessFactor)*villaTint*pool;
+    }
     // The range hood has its own switched emitter. Only the cabinet strip
     // follows the kitchen circuit.
     float taskPower = roomPower.z<0. ? villaLevels.z*(1.-smoothstep(.06,.52,day)) : roomPower.z;
@@ -198,8 +212,12 @@ export class VillaLighting implements FeatureModule {
   private readonly upperPower = { value: 0 };
   private readonly roomPower = new Vector4(0,0,-1,0);
   private readonly bedroomLights = new Map<string,{ centre: Vector3; bounds: Box3 }>();
+  private readonly remoteCount = { value: 0 };
+  private readonly remoteCentres = Array.from({length:6},()=>new Vector3());
+  private readonly remoteBounds = Array.from({length:6},()=>new Vector4());
+  private readonly bathShades = new Map<string,{ source: MeshStandardMaterial; copy: MeshStandardMaterial }>();
   private readonly bedroomShades = new Map<string,{ source: MeshStandardMaterial; copy: MeshStandardMaterial }>();
-  constructor(private readonly devices?: VillaDevices, private readonly eye?: Vector3) {}
+  constructor(private readonly devices?: VillaDevices) {}
 
   private diningGlass?: MeshStandardMaterial;
 
@@ -259,23 +277,27 @@ export class VillaLighting implements FeatureModule {
   }
 
   private prepareRoomLights(root: Object3D) {
-    // The six fixtures share an opal material. Isolate only their diffusers,
-    // retaining the original indoor shader and the shared textures.
-    root.traverse(room => {
-      const centre = room.userData.bedroomLights;
-      if (!Array.isArray(centre) || !Array.isArray(room.userData.bedroomBounds)) return;
-      const key = room.name === 'Bedroom_3F_Master' ? 'Light_Master_Suite' : 'Light_'+room.name;
-      this.bedroomLights.set(key,{ centre:new Vector3().fromArray(bedroomEmitters(room.name, centre)), bounds:new Box3().setFromArray(room.userData.bedroomBounds) });
-      root.getObjectByName(key)?.traverse(node => {
+    // Each room needs independent emission even though the GLB uses
+    // the same glass for bedrooms, bathrooms, the hall and the staircase.
+    const isolate = (name:string, shades:typeof this.bedroomShades) => {
+      root.getObjectByName(name)?.traverse(node => {
         if (!(node instanceof Mesh) || node.material.name !== 'Bedroom opal') return;
         const source = node.material as MeshStandardMaterial;
         const copy = source.clone();
         copy.onBeforeCompile = source.onBeforeCompile;
         copy.customProgramCacheKey = source.customProgramCacheKey;
         node.material = copy;
-        this.bedroomShades.set(key,{source,copy});
+        shades.set(name,{source,copy});
         this.restore.push(()=>{node.material=source;copy.dispose();});
       });
+    };
+    for (const bath of bathCeilings) isolate('Bath_Vanity_'+bath.name, this.bathShades);
+    root.traverse(room => {
+      const centre = room.userData.bedroomLights;
+      if (!Array.isArray(centre) || !Array.isArray(room.userData.bedroomBounds)) return;
+      const key = bedroomLightKey(room.name);
+      this.bedroomLights.set(key,{ centre:new Vector3().fromArray(bedroomEmitters(room.name, centre)), bounds:new Box3().setFromArray(room.userData.bedroomBounds) });
+      isolate(key, this.bedroomShades);
     });
   }
   private readonly livingPower = { value: NaN };
@@ -467,6 +489,9 @@ export class VillaLighting implements FeatureModule {
         shader.uniforms.upperPower = this.upperPower;
         shader.uniforms.roomPower = { value:this.roomPower };
         shader.uniforms.livingPower = this.livingPower;
+        shader.uniforms.remoteCount = this.remoteCount;
+        shader.uniforms.remoteCentres = { value:this.remoteCentres };
+        shader.uniforms.remoteBounds = { value:this.remoteBounds };
         if (this.lamps.length === fixtures.length) {
           shader.fragmentShader = shader.fragmentShader
             .replace('getPointLightInfo( pointLight, geometryPosition, directLight );', fixtureDispatch)
@@ -525,11 +550,27 @@ export class VillaLighting implements FeatureModule {
     }
     let occupied: boolean | undefined;
     const main = this.lamps[4]?.light;
+    let activeKey: string | undefined;
+    this.remoteCount.value = 0;
     for (const [key,{ centre,bounds }] of this.bedroomLights) {
       const on = manual?.[key];
+      const inside = main?.userData.occupiedFixture === key;
+      if (inside) {
+        activeKey = key;
+        occupied = on;
+      } else if ((on || mode==='emergency') && this.remoteCount.value<this.remoteCentres.length) {
+        const i = this.remoteCount.value++;
+        this.remoteCentres[i]!.copy(centre);
+        this.remoteBounds[i]!.set(bounds.min.x,bounds.min.z,bounds.max.x,bounds.max.z);
+      }
       const shade = this.bedroomShades.get(key);
-      if (shade) shade.copy.emissiveIntensity = on == null ? shade.source.emissiveIntensity : on ? 2.1 : 0;
-      if (main && centre.distanceToSquared(main.position)<.001 && (!this.eye || bounds.containsPoint(this.eye))) occupied = on;
+      if (shade) shade.copy.emissiveIntensity = on != null ? (on ? 2.1 : 0)
+        : inside || mode==='emergency' ? shade.source.emissiveIntensity : 0;
+    }
+    if (this.devices && this.devices.occupiedBedroom !== activeKey) this.devices.occupiedBedroom = activeKey;
+    for (const [key,shade] of this.bathShades) {
+      const lit = main && main.intensity>0 && main.userData.occupiedFixture===key;
+      shade.copy.emissiveIntensity = lit ? shade.source.emissiveIntensity : 0;
     }
     const target=Number(state.smart.livingLightOn);
     const previous=this.livingPower.value;
@@ -645,6 +686,8 @@ export class VillaLighting implements FeatureModule {
     this.shades.clear();
     this.bedroomLights.clear();
     this.bedroomShades.clear();
+    this.bathShades.clear();
+    if (this.devices) this.devices.occupiedBedroom = undefined;
     this.windows.clear();
   }
 }

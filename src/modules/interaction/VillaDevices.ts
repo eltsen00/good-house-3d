@@ -11,6 +11,7 @@ export interface VillaDevices {
   open: Record<string, boolean>;
   blocked: Record<string, boolean>;
   lamps: Record<string, boolean>;
+  occupiedBedroom?: string;
   curtains: Record<string, number>;
   running: Record<string, boolean>;
   walking: boolean;
@@ -43,8 +44,10 @@ export function deviceAction(item: VillaItem, d: VillaDevices, s: HouseState): s
     default: return '';
   }
 }
-export function lampOn(key: string, devices: Pick<VillaDevices,'lamps'>, state: HouseState) {
+export function lampOn(key: string, devices: Pick<VillaDevices,'lamps'|'occupiedBedroom'>, state: HouseState) {
   if (state.smart.sceneMode === 'emergency') return true;
+  if (devices.lamps[key] == null && (key.startsWith('Light_Bedroom_') || key === 'Light_Master_Suite')
+    && devices.occupiedBedroom !== key) return false;
   const upper = key === 'Core_Family_Ceiling' || key === 'Light_MultiFunction';
   return devices.lamps[key] ?? (state.smart.sceneMode === 'home' && daylightAt(state.comfort.sunHour) < (upper ? .34 : .52));
 }
@@ -53,6 +56,7 @@ export const useVillaDevices = defineStore('villa-devices', () => {
   const house = useHouseStore();
   const open = ref<Record<string,boolean>>({});
   const blocked = ref<Record<string,boolean>>({});
+  const occupiedBedroom = ref<string>();
   const lamps = ref<Record<string,boolean>>({});
   const curtains = ref<Record<string,number>>({});
   const running = ref<Record<string,boolean>>({});
@@ -83,7 +87,7 @@ export const useVillaDevices = defineStore('villa-devices', () => {
         break;
       case 'roomLight':
         if (house.smart.sceneMode !== 'emergency') {
-          lamps.value[key] = !lampOn(key,{ lamps:lamps.value },house.$state);
+          lamps.value[key] = !lampOn(key,{ lamps:lamps.value, occupiedBedroom:occupiedBedroom.value },house.$state);
         }
         break;
       case 'drape': curtains.value[key] = (curtains.value[key] ?? .8) >= .5 ? 0 : 1; break;
@@ -96,5 +100,5 @@ export const useVillaDevices = defineStore('villa-devices', () => {
       case 'solar': house.toggleSolarEnabled(); break;
     }
   }
-  return { open, blocked, lamps, curtains, running, walking, manualAction, hint, toggle, resetRooms, resetVilla };
+  return { open, blocked, occupiedBedroom, lamps, curtains, running, walking, manualAction, hint, toggle, resetRooms, resetVilla };
 });

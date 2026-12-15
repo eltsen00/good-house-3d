@@ -298,12 +298,58 @@ test('porch stays clear of the shutter, suspended channels reach the slabs and t
   original.dispose();
 });
 
+test('night diffusers follow actual occupancy, not the nearest preloaded shadow', () => {
+  const scene=new Scene(), root=new Group(), camera=new PerspectiveCamera();
+  const devices={lamps:{},curtains:{}}, key='Light_Bedroom_2F_B';
+  const base=new BedroomLighting(camera), lighting=new VillaLighting(devices);
+  const opal=new MeshStandardMaterial({ name:'Bedroom opal', emissive:0xffd297 });
+  const g=new BoxGeometry(.1,.1,.1);
+  const bed=new Mesh(g,opal), bath=new Mesh(g,opal);
+  bed.name=key;
+  bath.name='Bath_Vanity_Senior';
+  root.name='Bedroom_2F_B';
+  root.userData.bedroomLights=[1.64,6.27,-3.2,2.91,4.7,-4.25,2.91,4.7,-2.07];
+  root.userData.bedroomBounds=[.04,3.654,-5.62,3.44,6.58,-.79];
+  root.add(bed,bath,new Mesh(g,opal));
+  scene.add(root);
+  base.init(scene,root);
+  lighting.init(scene,root);
+  base.setSmooth(true);
+  lighting.setSmooth(true);
+  const state={smart:{sceneMode:'home',livingLightOn:false,lightColorTemp:3500,curtainOpenRatio:1},comfort:{sunHour:24}};
+  function frame(x,y,z) {
+    camera.position.set(x,y,z);
+    base.update(1/55,state);
+    lighting.update(1/55,state);
+    return [bed.material.emissiveIntensity>0,bath.material.emissiveIntensity>0,lighting.remoteCount.value];
+  }
+  assert.deepEqual(frame(.8,5.25,-.1),[false,false,0]);
+  assert.equal(devices.occupiedBedroom,undefined);
+  assert.deepEqual(frame(.8,5.25,-1.1),[true,false,0]);
+  assert.equal(devices.occupiedBedroom,key);
+  assert.deepEqual(frame(.8,5.25,-.1),[false,false,0]);
+  devices.lamps[key]=true;
+  assert.deepEqual(frame(.8,5.25,-.1),[true,false,1]);
+  assert.deepEqual(frame(.8,5.25,-1.1),[true,false,0]);
+  devices.lamps[key]=false;
+  assert.deepEqual(frame(.8,5.25,-1.1),[false,false,0]);
+  assert.deepEqual(frame(1.3,1.68,-3.11),[false,true,0]);
+  state.smart.sceneMode='emergency';
+  assert.deepEqual(frame(1.3,1.68,-3.11),[true,true,1]);
+  lighting.dispose();
+  base.dispose();
+  assert.equal(bed.material,opal);
+  assert.equal(bath.material,opal);
+  g.dispose();
+  opal.dispose();
+});
+
 test('private lights prepare one shadow per frame outside a doorway without lighting the hallway', () => {
   const scene=new Scene(), root=new Group(), camera=new PerspectiveCamera();
   root.userData.bedroomLights=[0,6.3,-3,-1,4.8,-4,1,4.8,-4];
   root.userData.bedroomBounds=[-2,3.6,-5,2,6.6,-.5];
   scene.add(root);
-  const base=new BedroomLighting(camera), lighting=new VillaLighting({lamps:{},curtains:{}},camera.position);
+  const base=new BedroomLighting(camera), lighting=new VillaLighting({lamps:{},curtains:{}});
   base.init(scene,root);
   lighting.init(scene,root);
   base.setSmooth(true);
