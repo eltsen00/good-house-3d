@@ -145,3 +145,57 @@ test('actual interior shader keeps joint contacts but drops old wall pools and s
   field.dispose();
   assert.equal(mat.onBeforeCompile, original);
 });
+
+test('dining switch powers the three globes, never the brass rail or the shared bedroom glass', () => {
+  const scene = new Scene(), root = new Object3D(), joinery = new Object3D();
+  const rod = new MeshStandardMaterial({ name:'Light_Dining_glow', emissive:0xffffff });
+  const opal = new MeshStandardMaterial({ name:'Bedroom opal', emissive:0xffd297 });
+  const brass = new MeshStandardMaterial({ name:'Champagne trim', metalness:.68 });
+  const geometry = new BoxGeometry(1.596,.202,.194);
+  const bulbs = new Mesh(geometry,opal), bar = new Mesh(geometry,rod);
+  bar.name = 'Light_Dining';
+  joinery.name = 'Dining_Joinery';
+  joinery.position.set(-4.752,2.046,-1.391);
+  joinery.add(bulbs, new Mesh(geometry,brass));
+  root.add(bar,joinery,new Mesh(geometry,opal));
+  scene.add(root);
+  const devices = { lamps:{}, curtains:{} };
+  const base = new BedroomLighting(new PerspectiveCamera()), lighting = new VillaLighting(devices);
+  base.init(scene,root);
+  lighting.init(scene,root);
+  const point = scene.children.filter(o=>o.isPointLight)[2];
+  function frame(hour,mode='home'){
+    const state = {smart:{sceneMode:mode,livingLightOn:false,lightColorTemp:3500,curtainOpenRatio:1},comfort:{sunHour:hour}};
+    base.update(1/60,state);
+    lighting.update(1/60,state);
+    assert.equal(bar.material,brass);
+    assert.equal(bar.material.emissive.getHex(),0);
+    assert.equal(bulbs.material.emissiveIntensity,point.intensity);
+  }
+  assert.notEqual(bulbs.material,opal);
+  bulbs.geometry.computeBoundingBox();
+  assert.ok(Math.abs(bulbs.geometry.boundingBox.max.x-.798)<.001);
+  frame(12);
+  assert.equal(point.intensity,0);
+  devices.lamps.Light_Dining=true;
+  frame(12);
+  assert.ok(point.intensity>0);
+  assert.equal(opal.emissiveIntensity,0);
+  devices.lamps.Light_Dining=false;
+  frame(21);
+  assert.equal(point.intensity,0);
+  assert.ok(opal.emissiveIntensity>0);
+  frame(21,'emergency');
+  assert.ok(point.intensity>0);
+  delete devices.lamps.Light_Dining;
+  frame(21);
+  assert.ok(point.intensity>0);
+  lighting.reset();
+  assert.equal(bulbs.material.emissiveIntensity,0);
+  lighting.dispose();
+  assert.equal(bar.material,rod);
+  assert.equal(bulbs.material,opal);
+  assert.equal(bulbs.geometry,geometry);
+  base.dispose();
+  for(const item of [geometry,rod,brass,opal]) item.dispose();
+});

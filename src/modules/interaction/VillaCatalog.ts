@@ -70,7 +70,7 @@ kitchen('Sensor_Fire_Kitchen', '烟感报警器', 'smoke');
 room('一楼 · 走廊')('Alarm_Beacon_Hall', '声光报警器', 'alarm');
 const dining = room('一楼 · 餐厅');
 dining('Dining_Table_Top', '餐桌', undefined, [-5.88,.05,-1.88,-3.62,1.22,-.90]);
-dining('Light_Dining', '餐厅吊灯','roomLight');
+dining('Light_Dining', '餐厅吊灯','roomLight',[-5.64,1.94,-1.49,-3.86,2.28,-1.29]);
 for (const z of [-2.19,-.59]) for (const x of [-5.45,-4.75,-4.05]) {
   dining('Chair_' + x + '_' + z, '餐椅', undefined, [x-.31,.05,z-.35,x+.31,1.02,z+.35]);
 }

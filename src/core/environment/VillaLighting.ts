@@ -1,4 +1,5 @@
-import { BackSide, Box3, CylinderGeometry, Group, MathUtils, Mesh, MeshStandardMaterial, PointLight, ShaderChunk, SkinnedMesh, SpotLight, Vector3, Vector4 } from 'three';
+import { BackSide, Box3, CylinderGeometry, Group, MathUtils, Mesh, MeshStandardMaterial, PointLight, ShaderChunk, SkinnedMesh, SphereGeometry, SpotLight, Vector3, Vector4 } from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Object3D, Scene } from 'three';
 import type { FeatureModule, HouseState } from '../../types/houseState';
 import { daylightAt } from '../../modules/character/VillaDaylight';
@@ -169,6 +170,63 @@ export class VillaLighting implements FeatureModule {
   private readonly bedroomShades = new Map<string,{ source: MeshStandardMaterial; copy: MeshStandardMaterial }>();
   constructor(private readonly devices?: VillaDevices, private readonly eye?: Vector3) {}
 
+  private diningGlass?: MeshStandardMaterial;
+
+  private prepareDiningLamp(root: Object3D) {
+    // In villa.glb Light_Dining is the support rod. The three globes are
+    // one separate mesh sharing Bedroom opal with unrelated room lights.
+    const bar = root.getObjectByName('Light_Dining');
+    const parts = root.getObjectByName('Dining_Joinery')?.children;
+    const bulbs = parts?.find(o => o instanceof Mesh && o.material.name === 'Bedroom opal');
+    const trim = parts?.find(o => o instanceof Mesh && o.material.name === 'Champagne trim');
+    if (!(bar instanceof Mesh && bulbs instanceof Mesh && trim instanceof Mesh)) return;
+
+    bulbs.updateWorldMatrix(true, false);
+    const bounds = new Box3().setFromObject(bulbs, true);
+    const centre = bounds.getCenter(new Vector3());
+    const size = bounds.getSize(new Vector3());
+    if (size.z <= 0 || size.y <= 0 || size.x < 3 * size.z) return;
+
+    const original = { bar: bar.material, glass: bulbs.material, shape: bulbs.geometry };
+    bar.material = trim.material;
+    const glass = new MeshStandardMaterial({
+      name: 'Dining opal', color: 0xfbf2de, roughness: .62, emissive: 0xffd397, emissiveIntensity: 0,
+    });
+    // The point used to light the table is only 5 cm below the centre
+    // globe. Bound its reflection on the diffuser, retaining the rim falloff.
+    glass.onBeforeCompile = shader => {
+      shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
+        float facing = clamp(dot(normal, normalize(vViewPosition)), 0., 1.);
+        float down = (normal * mat3(viewMatrix)).y;
+        float power = smoothstep(0., .52, totalEmissiveRadiance.r);
+        vec3 reflected = max(outgoingLight - totalEmissiveRadiance, vec3(0.));
+        reflected *= (1. - .86 * power) / (1. + (.18 + power) * reflected);
+        outgoingLight = reflected + totalEmissiveRadiance * (.38 + .66 * facing - .16 * down);
+        #include <opaque_fragment>
+      `);
+    };
+    glass.customProgramCacheKey = () => 'dining-opal';
+    this.diningGlass = bulbs.material = glass;
+
+    // Rebuild the low-poly globes at their measured centres in one draw.
+    const radius = size.z / 2;
+    const local = bulbs.matrixWorld.clone().invert();
+    const spheres = [-1,0,1].map(i => new SphereGeometry(radius, 48, 32)
+      .scale(1, size.y / size.z, 1)
+      .translate(centre.x + i*(size.x/2 - radius), centre.y, centre.z).applyMatrix4(local));
+    const shape = mergeGeometries(spheres);
+    spheres.forEach(g => g.dispose());
+    bulbs.geometry = shape;
+    this.restore.push(() => {
+      bar.material = original.bar;
+      bulbs.material = original.glass;
+      bulbs.geometry = original.shape;
+      this.diningGlass = undefined;
+      glass.dispose();
+      shape.dispose();
+    });
+  }
+
   private prepareRoomLights(root: Object3D) {
     // The six fixtures share an opal material. Isolate only their diffusers,
     // retaining the original indoor shader and the shared textures.
@@ -299,6 +357,7 @@ export class VillaLighting implements FeatureModule {
       });
     });
 
+    this.prepareDiningLamp(root);
     this.addFamilyLamp(scene);
     if (this.devices) this.prepareRoomLights(root);
     this.addWindow(scene, 'living');
@@ -461,6 +520,7 @@ export class VillaLighting implements FeatureModule {
       else if (i===3 && kitchen != null) light.intensity = +kitchen * 8.6 * fixtures[i].power;
       else if (i>=4 && occupied != null) light.intensity = +occupied*(i===4 ? 7.8 : 1.1)*fixtures[i]!.power;
       else light.intensity *= fixtures[i]!.power*automatic;
+      if (i === 2 && this.diningGlass) this.diningGlass.emissiveIntensity = light.intensity;
       const active = light.intensity > 0;
       // Only the living and entry fixtures overlap the animated resident.
       if (active && (!previous.equals(light.position) || (i < 2 && (!lamp.active || animate)))) {
@@ -475,6 +535,7 @@ export class VillaLighting implements FeatureModule {
     this.elapsed = 0;
     this.livingPower.value=NaN;
     this.upperPower.value = this.diffuser.emissiveIntensity = 0;
+    if (this.diningGlass) this.diningGlass.emissiveIntensity = 0;
     for (const lamp of this.lamps) lamp.active = false;
   }
 

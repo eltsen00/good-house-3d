@@ -43,7 +43,7 @@ function piece(group: string, p: Vector3): string | undefined {
       break;
     case 'Dining_Joinery':
     case 'Dining_Seating':
-      if (y > 2) return 'Light_Dining';
+      if (y > 1.90) return 'Light_Dining';
       if (z < -1.90 || z > -.89) return 'Chair_' + (x < -5.1 ? -5.45 : x < -4.4 ? -4.75 : -4.05) +
         '_' + (z < -1.4 ? -2.19 : -.59);
       return 'Dining_Table_Top';

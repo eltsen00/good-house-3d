@@ -121,3 +121,14 @@ test('cloth closes across the centre, opens symmetrically, retains the rail and 
   assert.ok(cloth.visible && rail.visible);
   parent.children.forEach(sheet => sheet.geometry.dispose());
 });
+
+test('dining globe bases and support rail both select the pendant, not the table', t=>{
+  const {hit,pick}=fixture(t);
+  for(const x of [-5.453,-4.752,-4.051]){
+    const target=pick(hit('Dining_Joinery',x,1.946,-1.391));
+    assert.equal(target.name,'villa:Light_Dining');
+    assert.equal(target,pick(hit('Light_Dining',x,2.23,-1.391)));
+    assert.ok(target.position.y-target.scale.y/2<1.946);
+  }
+  assert.equal(pick(hit('Dining_Joinery',-4.75,.9,-1.39)).name,'villa:Dining_Table_Top');
+});
