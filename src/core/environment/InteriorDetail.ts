@@ -5,12 +5,14 @@ import { LivingCurtains, roomDrapes } from './LivingCurtains';
 import type { VillaDevices } from '../../modules/interaction/VillaDevices';
 import { softFurnishings } from './SoftFurnishings';
 import { kitchenDetail } from './KitchenDetail';
+import { KitchenFitout } from './KitchenFitout';
 import { accents } from './RoomAccents';
 
 export class InteriorDetail implements FeatureModule {
   readonly id='interior-detail';
   private readonly group=new Group();
   private readonly undo:(()=>void)[]=[];
+  fitout?: KitchenFitout;
   private curtains?: LivingCurtains;
   private drapes?: Map<string,LivingCurtains>;
   constructor(private readonly devices?: VillaDevices) {}
@@ -21,19 +23,24 @@ export class InteriorDetail implements FeatureModule {
     root.add(this.group);
     softFurnishings(root,this.group,this.undo);
     kitchenDetail(root,this.group,this.undo);
+    if(this.devices && root.getObjectByName('Kitchen_Millwork')) {
+      this.fitout=new KitchenFitout(this.group,this.devices,root,this.undo);
+    }
     accents(root,this.group,this.undo);
     this.curtains = new LivingCurtains(root, this.group, this.undo);
     if (this.devices) this.drapes = roomDrapes(root,this.group,this.undo);
   }
 
   update(delta: number, state: HouseState) {
+    this.fitout?.update(delta);
     this.curtains?.update(delta, state.smart.curtainOpenRatio);
     if (this.drapes && this.devices) {
       for (const [key,drape] of this.drapes) drape.update(delta,this.devices.curtains[key] ?? .8);
     }
   }
-  reset() {}
+  reset() { this.fitout?.reset(); }
   dispose() {
+    this.fitout=undefined;
     this.curtains = undefined;
     this.drapes = undefined;
     this.group.removeFromParent();

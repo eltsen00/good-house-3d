@@ -11,6 +11,7 @@ const server = await createServer({
   server: { middlewareMode: true, watch: null, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true },
 });
 after(() => server.close());
+const { KitchenFitout } = await server.ssrLoadModule('/src/core/environment/KitchenFitout.ts');
 const { VillaDoors } = await server.ssrLoadModule('/src/core/environment/VillaDoors.ts');
 const { DoorBarrier } = await server.ssrLoadModule('/src/core/navigation/DoorBarrier.ts');
 const { WalkCollisionWorld } = await server.ssrLoadModule('/src/core/navigation/WalkCollisionWorld.ts');
@@ -144,4 +145,97 @@ test('teardown restores original GLB transforms and leaves no animated groups be
   assert.equal(bedroom.parent,root);
   assert.ok(bedroom.position.distanceTo(new Vector3(-4.176,4.799,-.41))<1e-6);
   assert.equal(root.children.length,4);
+});
+
+function fitout(t) {
+  setActivePinia(createPinia());
+  const devices=useVillaDevices(), root=new Group(), parts=new Group(), undo=[];
+  const mill=new Group();
+  mill.name='Kitchen_Millwork';
+  root.add(mill,parts);
+  const unit=new KitchenFitout(parts,devices,root,undo);
+  const walker={body:null,installFurniture(changes,barriers){
+    this.changes=changes;
+    this.barriers=barriers;
+  }};
+  unit.connect(walker);
+  const run=()=>{for(let i=0;i<45;i++)unit.update(1/30)};
+  const toggle=key=>devices.toggle(byNode.get(key));
+  t.after(()=>{
+    parts.traverse(o=>o.geometry?.dispose());
+    for(const f of undo.reverse())f();
+  });
+  return {unit,walker,devices,parts,run,toggle};
+}
+
+test('relocated prep run clears the full fridge swing and the freezer slides independently', t=>{
+  const {unit,walker,toggle,run}=fitout(t);
+  const fridge=unit.motions.find(m=>m.key==='Kitchen_Fridge');
+  const cold=unit.motions.find(m=>m.key==='ColdDrawer');
+  assert.equal(unit.motions.length,20);
+  assert.equal(walker.barriers.length,20);
+  assert.ok(walker.changes[0].replacement.min.z-fridge.barrier.az>1.1);
+  toggle(fridge.key);run();
+  assert.equal(fridge.t,1);
+  assert.equal(cold.t,0);
+  assert.ok(fridge.barrier.bz+.25<walker.changes[0].replacement.min.z);
+  toggle(cold.key);run();
+  assert.equal(cold.t,1);
+  assert.ok(cold.barrier.top<fridge.barrier.bottom);
+});
+
+test('fridge reverses if its swept path reaches a person, then retries and resets', t=>{
+  const {unit,walker,devices,toggle,run}=fitout(t);
+  const fridge=unit.motions.find(m=>m.key==='Kitchen_Fridge');
+  walker.body=body(-6.51,.054,-4.1);
+  toggle(fridge.key);run();
+  assert.equal(fridge.t,0);
+  assert.equal(devices.blocked[fridge.key],true);
+  walker.body=null;
+  toggle(fridge.key);run();
+  assert.equal(fridge.t,1);
+  assert.equal(devices.blocked[fridge.key],false);
+  devices.resetVilla();unit.reset();
+  assert.equal(fridge.t,0);
+  assert.equal(fridge.barrier.bz,fridge.barrier.az);
+});
+
+test('all drawers and doors have unique pick targets and independent animation', t=>{
+  const {unit,parts,devices,toggle,run}=fitout(t);
+  for(const m of unit.motions) {
+    assert.equal(parts.getObjectByName('Moving_'+m.key).userData.deviceKey,m.key);
+    toggle(m.key);run();
+    assert.deepEqual(unit.motions.filter(n=>n.t>0).map(n=>n.key),[m.key]);
+    toggle(m.key);run();
+  }
+  devices.resetVilla();unit.reset();
+  assert.ok(unit.motions.every(m=>m.t===0));
+});
+
+test('hood, bathroom fan and mirror switches stay local and clear with the scene', t=>{
+  const {devices}=fixture(t);
+  for(const key of ['Kitchen_Hood','Fan_Main','Bath_Mirror_East']) {
+    const item=byNode.get(key);
+    const before=deviceAction(item,devices,useHouseStore().$state);
+    devices.toggle(item);
+    assert.notEqual(deviceAction(item,devices,useHouseStore().$state),before);
+    assert.ok(devices.running[key]);
+  }
+  assert.equal(devices.running.Fan_East,undefined);
+  assert.equal(devices.running.Bath_Mirror_Main,undefined);
+  devices.resetRooms();
+  assert.deepEqual(devices.running,{});
+});
+
+test('glazed door controls start closed and return to the same state on reset', t=>{
+  const {devices}=fixture(t);
+  for(const key of ['Door_Balcony_FamilyRoom','Door_Balcony_Bedroom_2F_West','Door_Balcony_MasterSuite','Door_SkyLounge']){
+    const item=byNode.get(key);
+    const action=()=>deviceAction(item,devices,useHouseStore().$state);
+    assert.equal(action(),'开门');
+    devices.toggle(item);
+    assert.equal(action(),'关门');
+    devices.resetVilla();
+    assert.equal(action(),'开门');
+  }
 });

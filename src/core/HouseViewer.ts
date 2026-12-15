@@ -17,6 +17,7 @@ import { installCanvasInputPolicy } from './CanvasInputPolicy';
 import { ContactShadows } from './environment/ContactShadows';
 import { FacadeGlass } from './environment/FacadeGlass';
 import { installPatioAccess } from './environment/PatioAccess';
+import type { InteriorDetail } from './environment/InteriorDetail';
 import { VillaDoors } from './environment/VillaDoors';
 import type { VillaDevices } from '../modules/interaction/VillaDevices';
 import { deviceAction } from '../modules/interaction/VillaDevices';
@@ -339,7 +340,7 @@ export class HouseViewer {
       devices.blocked[item.source] = false;
     }
     if (activate) this.warningUntil = 0;
-    devices.hint = time<this.warningUntil ? '请让开门口后重试' : deviceAction(item,devices,state)+' · '+item.title;
+    devices.hint = time<this.warningUntil ? '请退开后重试' : deviceAction(item,devices,state)+' · '+item.title;
   }
 
   async prepareInterior(devices?: VillaDevices): Promise<void> {
@@ -348,6 +349,8 @@ export class HouseViewer {
       this.devices = devices;
       this.doors = new VillaDoors(devices,this.walker);
       this.registerModule(this.doors);
+      const interior = this.modules.get('interior-detail') as InteriorDetail | undefined;
+      interior?.fitout?.connect(this.walker);
     }
     this.picker.useVilla();
     // Keep existing texture bindings. Sharpen oblique views of floors,

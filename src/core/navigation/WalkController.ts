@@ -104,6 +104,12 @@ export class WalkController {
     this.world.doors = doors;
   }
 
+  installFurniture(changes: {original:Box3;replacement:Box3}[], barriers:DoorBarrier[]) {
+    const doors = this.world.doors;
+    this.world.replaceObstacles(changes);
+    this.world.doors = [...doors,...barriers];
+  }
+
   /** Find headroom beside a preset, without changing the configured spawn. */
   findStandingPoint(feet: Vector3): boolean {
     if (this.world.empty || !finiteVector(feet)) return false;

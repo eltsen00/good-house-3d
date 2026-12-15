@@ -25,6 +25,11 @@ const status = computed(() => {
   const { comfort, smart, green, character, safety } = store;
   const key = item.value?.source ?? '';
   switch (control.value) {
+    case 'fridge': case 'drawer': case 'cupboard':
+      return devices.blocked[key] ? '前方有阻挡，请后退再试' : devices.open[key] ? '已打开' : '已关闭';
+    case 'hood': return devices.running[key] ? '排烟中 · 灶台灯已亮' : '待机';
+    case 'mirror': return devices.running[key] ? '镜前灯已亮' : '镜前灯已关';
+    case 'fan': return devices.running[key] ? '换气中' : '已关闭';
     case 'door': return devices.blocked[key] ? '门口有阻挡，请让开后重试' :
       (devices.open[key] ?? startsOpen(key)) ? '开启' : '关闭';
     case 'roomLight': return smart.sceneMode === 'emergency' ? '应急照明中' :

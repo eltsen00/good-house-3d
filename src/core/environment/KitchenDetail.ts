@@ -115,8 +115,7 @@ export function kitchenDetail(root:Object3D, group:Group,undo:Undo) {
   pipe(steel,.012,[[cx,1.045,tapZ],[cx+.051,1.045,tapZ],[cx+.08,1.118,tapZ+.014]]);
 
   // Replace the flat lids with rolled lips and arched handles.
-  for(const [x,y,z,body] of [[-3.577,1.011,-5.046,enamel],[-3.141,1.011,-5.327,steel],
-    [-6.748,.946,-2.966,steel]] as const) {
+  for(const [x,y,z,body] of [[-3.577,1.011,-5.046,enamel],[-3.141,1.011,-5.327,steel]] as const) {
     const shell=[[0,0],[.101,0],[.115,.005],[.122,.017],[.124,.031],[.124,.128],[.128,.134]];
     parts.add(body,new LatheGeometry(shell.map(([r,h])=>new Vector2(r,h)),64).translate(x,y,z));
     ring(chrome,x,y+.135,z,.127,.005);

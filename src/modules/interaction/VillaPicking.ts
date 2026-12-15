@@ -104,6 +104,7 @@ export class VillaPicking {
 
   private match(hit: Hit): VillaItem | undefined {
     for (let node: Object3D | null = hit.object; node; node = node.parent) {
+      if (node.userData.deviceKey) return byNode.get(node.userData.deviceKey);
       if (node.userData.drape) return byNode.get(node.userData.drape);
       if (node.name === 'Core_VanityMirror') return byNode.get('Bath_Mirror_' + node.userData.vanity);
       const key = piece(node.name, hit.point);
@@ -180,7 +181,8 @@ export class VillaPicking {
       this.box.min.fromArray(bounds);
       this.box.max.fromArray(bounds, 3);
     } else {
-      const source = this.scene.getObjectByName(item.source);
+      const source = this.scene.getObjectByName('Moving_' + item.source)
+        ?? this.scene.getObjectByName('Fit_' + item.source) ?? this.scene.getObjectByName(item.source);
       if (!source) return null;
       this.box.setFromObject(source);
       if (item.source.startsWith('Core_Bedding_')) this.box.min.y -= .28;
@@ -196,7 +198,7 @@ export class VillaPicking {
   }
 
   trackMoving(object: Object3D | null): void {
-    if (object && villaItems.get(object.name)?.control === 'door') {
+    if (object && ['door','fridge','drawer','cupboard'].includes(villaItems.get(object.name)?.control ?? '')) {
       const moving = this.root.getObjectByName('Moving_' + object.name.slice(6));
       if (moving) {
         this.box.setFromObject(moving);

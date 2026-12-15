@@ -1,6 +1,6 @@
 import { Box3, Group, Mesh, Vector3 } from 'three';
-import { omitParts } from './InteriorParts';
-import type { Object3D, Scene, Ray } from 'three';
+import { omitParts, Parts } from './InteriorParts';
+import type { Object3D, Scene, Ray, MeshStandardMaterial, BufferGeometry } from 'three';
 import type { FeatureModule } from '../../types/houseState';
 import { DoorBarrier } from '../navigation/DoorBarrier';
 import type { WalkController } from '../navigation/WalkController';
@@ -14,8 +14,53 @@ const slides: Record<string, number> = {
   Door_Bedroom_2F_C: 1.026, Door_Bedroom_3F_Master: 1.026, Door_Bedroom_3F_Guest: -1.028,
   Door_Bath_East: -.946, Door_Bath_West: -.946, Door_Bath_Main: -.946, Door_Bath_Senior: .788,
   Door_Garage_Internal: 1.035, Door_Senior_Suite: 1.07,
+  Door_Balcony_FamilyRoom: -1.294, Door_Balcony_Bedroom_2F_West: 1.037,
+  Door_Balcony_MasterSuite: 1.294, Door_SkyLounge: -1.214,
 };
 const hinge = 'Entry_Door', shutter = 'Garage_Door_Main';
+
+// Imported balcony tracks, wooden steps and jambs must stay fixed when
+// the pane slides. The loggia was exported with only the fixed glazing.
+function glazedPanel(root:Object3D, frame:Object3D, undo:(()=>void)[]) {
+  const key=frame.name;
+  const mesh=(name:string)=>frame.children.find(o=>o instanceof Mesh && o.material.name===name) as Mesh<BufferGeometry,MeshStandardMaterial>|undefined;
+  const glass=mesh('Smoked Blue Glass'), metal=mesh('Black Aluminum Frames');
+  if(!glass || !metal)return;
+  const panel=new Group();
+  root.add(panel);
+  undo.push(()=>panel.removeFromParent());
+  if(key==='Door_SkyLounge'){
+    const p=new Parts('LoggiaPanel',panel);
+    const x=3.256,y=8.185,z=3.422;
+    p.box(glass.material,[x,y,z],[.018,2.324,1.117]);
+    for(const s of [-1,1]){
+      p.box(metal.material,[x,y,z+s*.58],[.059,2.43,.052]);
+      p.box(metal.material,[x,y+s*1.19,z],[.059,.05,1.147]);
+    }
+    p.box(metal.material,[x-.046,8.044,z+.522],[.041,.328,.033]);
+    p.finish();
+    undo.push(()=>p.group.traverse(o=>{if(o instanceof Mesh)o.geometry.dispose();}));
+  }else{
+    const moving=metal.clone();
+    moving.name='';
+    metal.parent!.add(moving);
+    moving.updateWorldMatrix(true,false);
+    undo.push(()=>moving.removeFromParent());
+    const isLeaf=(b:Box3)=>b.max.z<5.758;
+    omitParts(moving,undo,b=>!isLeaf(b));
+    omitParts(metal,undo,isLeaf);
+    // Discard unused vertex bounds in the extracted indexed submesh.
+    moving.geometry.boundingBox=new Box3().setFromObject(glass).expandByScalar(.049)
+      .applyMatrix4(moving.matrixWorld.clone().invert());
+    for(const part of [moving,glass,mesh('Champagne trim')]){
+      if(!part)continue;
+      panel.attach(part);
+      undo.push(()=>frame.attach(part));
+    }
+  }
+  panel.updateWorldMatrix(true,true);
+  return panel;
+}
 
 class Leaf {
   readonly group = new Group();
@@ -41,7 +86,7 @@ class Leaf {
     this.group.position.copy(this.centre);
     root.add(this.group);
     for (const name of [key,...extra]) {
-      const node = root.getObjectByName(name);
+      const node = name===key ? panel : root.getObjectByName(name);
       if (!node?.parent) continue;
       const parent = node.parent;
       this.original.expandByObject(node);
@@ -128,7 +173,10 @@ export class VillaDoors implements FeatureModule {
   init(_scene: Scene, root: Object3D) {
     root.updateWorldMatrix(true,true);
     for (const key of [hinge,shutter,...Object.keys(slides)]) {
-      const panel = root.getObjectByName(key);
+      const frame = root.getObjectByName(key);
+      if(!frame) continue;
+      const panel = key.startsWith('Door_Balcony_') || key==='Door_SkyLounge'
+        ? glazedPanel(root,frame,this.undo) : frame;
       if (panel) this.leaves.push(new Leaf(key, root, panel, this.undo));
     }
     this.walker.installDoors(this.leaves.map(d=>d.original),this.leaves.map(d=>d.barrier));

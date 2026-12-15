@@ -3,7 +3,7 @@ import { vanityLayout } from '../../core/environment/VanityLayout';
 // The asset hierarchy remains untouched. A single semantic item can cover
 // several exported nodes, or just part of a mesh batched by material.
 export type Control = 'window' | 'lamp' | 'curtain' | 'solar' | 'battery' | 'rain'
-  | 'smoke' | 'resident' | 'alarm' | 'entry' | 'door' | 'roomLight' | 'drape' | 'tv' | 'ac' | 'tap';
+  | 'smoke' | 'resident' | 'alarm' | 'entry' | 'door' | 'roomLight' | 'drape' | 'tv' | 'ac' | 'tap' | 'fridge' | 'cupboard' | 'drawer' | 'hood' | 'mirror' | 'fan';
 export type Extent = readonly [number, number, number, number, number, number];
 export interface VillaItem {
   id: string;
@@ -49,12 +49,19 @@ room('一楼 · 门廊')('Light_Porch', '壁灯');
 room('一楼 · 门廊')('Light_Entry_Vertical_L', '入口灯带');
 room('一楼 · 门廊')('Light_Entry_Vertical_R', '入口灯带');
 const kitchen = room('一楼 · 厨房');
-kitchen('Kitchen_Fridge', '冰箱');
-kitchen('Kitchen_Hood', '抽油烟机');
+kitchen('Kitchen_Fridge', '冰箱冷藏室','fridge',[-7,.66,-5.5,-6.11,2.28,-4.56]);
+kitchen('ColdDrawer', '冷冻抽屉','drawer');
+kitchen('Kitchen_Hood', '抽油烟机','hood',[-3.9,1.78,-5.56,-2.82,2.36,-4.89]);
+kitchen('SideCupboard','备餐吊柜','cupboard');
+kitchen('UnderSink','水槽下柜','drawer');
+for(let i=0;i<4;i++) kitchen('PrepDoor_'+i,'备餐地柜 · '+(i+1),'cupboard');
+for (const col of [0,3,4,5]) for (let row=0;row<3;row++) {
+  kitchen('Drawer_'+col+'_'+row, ['餐具','碗碟','储物'][row]+'抽屉','drawer');
+}
 kitchen('Kitchen_Stove', '灶台', undefined, [-3.84,.93,-5.5,-2.87,1.23,-4.87]);
 kitchen('Sink', '洗菜池', undefined, [-5.64,.76,-5.45,-4.59,.97,-4.94]);
 kitchen('Tap', '水龙头', 'tap', [-5.17,.945,-5.52,-5.01,1.4,-5.14]);
-kitchen('Kitchen_Island', '备餐柜', undefined, undefined, ['Kitchen_Island_Top']);
+kitchen('Kitchen_Island', '备餐柜', undefined, [-7.03,.05,-3.46,-6.34,.95,-1.58], ['Kitchen_Island_Top']);
 kitchen('Kitchen_BackCabinets', '橱柜与操作台', undefined, [-6.09,.05,-5.57,-2.48,.96,-4.86]);
 kitchen('UpperCabinet', '吊柜', undefined, [-4.28,2.33,-5.56,-2.47,2.9,-5.12]);
 kitchen('Window_Kitchen', '厨房外窗');
@@ -96,9 +103,10 @@ for (const [id, label] of [['Senior','一楼 · 卫生间'], ['West','二楼 · 
   const bath = room(label);
   bath('Door_Bath_' + id, '卫生间门','door');
   const { x,y,z,facing } = vanityLayout.find(insert => insert.name === id)!;
-  bath('Bath_Mirror_' + id, '浴镜', undefined, [x-.05,y-.40,z-.40,x+.05,y+.40,z+.40]);
+  bath('Bath_Mirror_' + id, '浴镜与镜前灯', 'mirror', [x-.05,y-.40,z-.40,x+.05,y+.40,z+.40]);
   bath('Bath_Vanity_' + id, '洗手台', undefined,
     [Math.min(x,x+.61*facing),y-1.56,z-.49, Math.max(x,x+.61*facing),y-.31,z+.49]);
+  bath('Fan_' + id, '换气扇','fan');
   bath('Shower_Glass_' + id, '淋浴隔断');
 }
 const family = room('二楼 · 家庭厅');
@@ -107,7 +115,7 @@ family('Family_Lounge_Console', '电视柜');
 family('Core_Family_Seating', '三人沙发');
 family('Family_Table', '茶几', undefined, [3.24,3.65,1.36,4.46,4.16,1.92]);
 family('Core_Family_Ceiling', '家庭厅吸顶灯','roomLight');
-family('Door_Balcony_FamilyRoom', '阳台门');
+family('Door_Balcony_FamilyRoom', '阳台门','door');
 family('Window_FamilyRoom_Frame', '南侧落地窗', undefined, undefined, ['Window_FamilyRoom_Glass']);
 family('Window_East_2', '东侧双扇窗', undefined, [7.22,4.14,2.66,7.30,6.2,4.25]);
 family('Window_Narrow_2', '东侧窄窗', undefined, [7.22,4.14,.38,7.30,6.2,1.18]);
@@ -115,15 +123,15 @@ family('Curtain_Floor_02', '南侧窗帘','drape',[.50,3.645,5.32,7.22,6.57,5.54
 room('二楼 · 书房')('Study_Drape', '南侧窗帘','drape',[-6.72,3.645,5.32,-.80,6.57,5.54]);
 room('二楼 · 书房')('Study_Desk_2F', '书桌');
 room('二楼 · 书房')('Window_Bedroom_2F_West_Frame', '西侧落地窗', undefined, undefined, ['Window_Bedroom_2F_West_Glass']);
-room('二楼 · 书房')('Door_Balcony_Bedroom_2F_West', '阳台门');
+room('二楼 · 书房')('Door_Balcony_Bedroom_2F_West', '阳台门','door');
 const third = room('三楼 · 休闲厅');
 third('Core_MultiFunction_Seating', '双人沙发');
 third('MultiFunction_Lounge_Table', '茶几');
 third('Light_MultiFunction', '吸顶灯','roomLight');
 third('Curtain_Floor_03', '南侧窗帘','drape');
-third('Door_Balcony_MasterSuite', '阳台门');
+third('Door_Balcony_MasterSuite', '阳台门','door');
 third('Window_MasterSuite_Frame', '南侧落地窗', undefined, undefined, ['Window_MasterSuite_Glass']);
-third('Door_SkyLounge', '露台推拉门');
+third('Door_SkyLounge', '露台推拉门','door');
 third('SkyLounge_Drapes', '露台窗帘');
 third('Window_SkyLounge', '休闲厅外窗');
 third('Window_SkyLounge_East', '东侧外窗');

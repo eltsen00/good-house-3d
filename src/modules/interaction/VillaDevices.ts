@@ -19,10 +19,15 @@ export interface VillaDevices {
   resetRooms(): void;
   resetVilla(): void;
 }
-export const startsOpen = (key: string) => key !== 'Garage_Door_Main';
+export const startsOpen = (key: string) => key !== 'Garage_Door_Main' && !key.startsWith('Door_Balcony_') && key !== 'Door_SkyLounge';
 export function deviceAction(item: VillaItem, d: VillaDevices, s: HouseState): string {
   const key = item.source;
   switch (item.control) {
+    case 'fridge': case 'cupboard': return d.open[key] ? '关门' : '开门';
+    case 'drawer': return d.open[key] ? '推回' : '拉开';
+    case 'hood': return d.running[key] ? '关闭油烟机' : '启动油烟机';
+    case 'fan': return d.running[key] ? '停止换气' : '开始换气';
+    case 'mirror': return d.running[key] ? '关镜前灯' : '开镜前灯';
     case 'door': return (d.open[key] ?? startsOpen(key)) ? '关门' : '开门';
     case 'window': return s.comfort.windowOpen ? '关窗' : '开窗';
     case 'lamp': return s.smart.livingLightOn ? '关灯' : '开灯';
@@ -66,6 +71,10 @@ export const useVillaDevices = defineStore('villa-devices', () => {
   function toggle(item: VillaItem) {
     const key = item.source;
     switch (item.control) {
+      case 'fridge': case 'cupboard': case 'drawer':
+        blocked.value[key] = false;
+        open.value[key] = !open.value[key];
+        break;
       case 'door':
         blocked.value[key] = false;
         open.value[key] = !(open.value[key] ?? startsOpen(key));
@@ -76,7 +85,7 @@ export const useVillaDevices = defineStore('villa-devices', () => {
         }
         break;
       case 'drape': curtains.value[key] = (curtains.value[key] ?? .8) >= .5 ? 0 : 1; break;
-      case 'tv': case 'tap': running.value[key] = !running.value[key]; break;
+      case 'hood': case 'fan': case 'mirror': case 'tv': case 'tap': running.value[key] = !running.value[key]; break;
       case 'ac': house.toggleAcRunning(); break;
       case 'curtain': house.setCurtainOpenRatio(house.smart.curtainOpenRatio >= .5 ? 0 : 1); break;
       case 'lamp': house.toggleLivingLight(); break;
