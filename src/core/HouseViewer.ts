@@ -383,6 +383,7 @@ export class HouseViewer {
       const interior = this.modules.get('interior-detail') as InteriorDetail | undefined;
       interior?.fitout?.connect(this.walker);
       interior?.sharedBath?.connect(this.walker);
+      interior?.connectTV?.(this.walker);
     }
     this.picker.useVilla();
     // Keep existing texture bindings. Sharpen oblique views of floors,

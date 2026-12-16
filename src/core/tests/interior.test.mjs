@@ -77,3 +77,58 @@ test('Presentation time eases without changing simulation time and crosses midni
   assert.equal(clock.sample(away, 0, false), away);
   assert.equal(clock.sample(night, 0, true), night);
 });
+
+test('TV, cabinet and navigation follow the recessed media wall and restore together',async()=>{
+  const { mountTV, screenFront }=await server.ssrLoadModule('/src/core/environment/MediaWall.ts');
+  const root=new Group(),study=new Group(),undo=[];
+  study.name='Family_Study';root.add(study);
+  function part(parent,name,dimensions,position){
+    const o=new Mesh(new BoxGeometry(...dimensions));
+    o.name=name;o.position.set(...position);parent.add(o);
+    return o;
+  }
+  const cabinet=part(root,'Family_Lounge_Console',[2.35,.62,.44],[3.85,3.964,.176]);
+  const tv=part(root,'Family_Lounge_TV',[1.55,.88,.1],[3.85,4.81,.436]);
+  const wall=part(study,'divider',[2.514,2.92,.1289],[3.846,5.114,.00795]);
+  wall.material.name='Smoked Oak';
+  const original=wall.geometry;
+  root.updateMatrixWorld();
+  const sync=mountTV(root,{box(){}},wall.material,wall.material,undo);
+  let fresh;
+  sync({replaceRoom(_,boxes){fresh=boxes;}});
+  assert.ok(Math.abs(fresh[0].max.z-fresh[1].min.z)<1e-5);
+  assert.ok(Math.abs(fresh[2].min.z-fresh[0].max.z-.027)<1e-5);
+  assert.ok(Math.abs(fresh[2].max.z-screenFront)<1e-5);
+  assert.ok(fresh.every(b=>b.max.z<=0));
+  wall.geometry.computeBoundingBox();
+  assert.ok(Math.abs(wall.geometry.boundingBox.max.z+wall.position.z-fresh[0].max.z)<1e-5);
+  for(const f of undo.reverse())f();
+  assert.equal(wall.geometry,original);
+  assert.equal(tv.position.z,.436);assert.equal(cabinet.position.z,.176);
+  for(const o of [tv,cabinet,wall]){o.geometry.dispose();o.material.dispose();}
+});
+
+test('bathroom pull feet reach the leaf, travel with it and restore the GLB trim',async()=>{
+  const { fitHardware }=await server.ssrLoadModule('/src/core/environment/DoorHardware.ts');
+  const root=new Group(),group=new Group(),panel=new Group(),undo=[];
+  root.add(group);group.add(panel);
+  const slab=new Mesh(new BoxGeometry(.978,2.254,.046));
+  slab.material.name='Natural Oak';slab.position.set(-3.154,4.816,.612);
+  const trim=new Mesh(new BoxGeometry(.043,.244,.03));
+  trim.material.name='Champagne trim';trim.position.set(-3.546,4.775,.516);
+  panel.add(slab,trim);
+  root.updateMatrixWorld();
+  fitHardware(root,group,'Door_Bath_East',panel,-.946,undo);
+  assert.equal(trim.visible,false);
+  for(const x of [0,-.473,-.946]){
+    group.position.x=x;root.updateMatrixWorld();
+    const hits=new Raycaster(new Vector3(-3.546+x,4.775+.241/2-.033,.4),new Vector3(0,0,1)).intersectObject(group);
+    assert.ok(hits.some(h=>h.object===slab));
+    const feet=hits.filter(h=>h.object!==slab && h.object!==trim);
+    assert.ok(feet.some(h=>Math.abs(h.point.z-.585)<.006));
+    assert.ok(feet.some(h=>h.point.z<.55));
+  }
+  for(const f of undo.reverse())f();
+  assert.equal(trim.visible,true);assert.equal(group.children.length,1);
+  for(const o of [slab,trim]){o.geometry.dispose();o.material.dispose();}
+});

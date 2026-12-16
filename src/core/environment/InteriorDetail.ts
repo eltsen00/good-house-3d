@@ -8,6 +8,8 @@ import { kitchenDetail } from './KitchenDetail';
 import { KitchenFitout } from './KitchenFitout';
 import { installFixtures } from './FixtureMounts';
 import { familyBath } from './FamilyBath';
+import { studyStation } from './StudyStation';
+import { library } from './Library';
 import { accents } from './RoomAccents';
 
 export class InteriorDetail implements FeatureModule {
@@ -15,6 +17,7 @@ export class InteriorDetail implements FeatureModule {
   private readonly group=new Group();
   private readonly undo:(()=>void)[]=[];
   fitout?: KitchenFitout;
+  connectTV?: ReturnType<typeof accents>;
   sharedBath?: ReturnType<typeof familyBath>;
   private curtains?: LivingCurtains;
   private drapes?: Map<string,LivingCurtains>;
@@ -30,7 +33,17 @@ export class InteriorDetail implements FeatureModule {
     if(this.devices && root.getObjectByName('Kitchen_Millwork')) {
       this.fitout=new KitchenFitout(this.group,this.devices,root,this.undo);
     }
-    accents(root,this.group,this.undo);
+    this.connectTV=accents(root,this.group,this.undo);
+    const reading=new Group();
+    this.group.add(reading);
+    library(root,reading,this.undo);
+    studyStation(root,reading,this.undo);
+    // Furniture added after InteriorShading needs the same room light
+    // uniforms as the desk. No extra point light or shadow pass.
+    const desk=root.getObjectByName('Study_Desk_2F');
+    if(desk instanceof Mesh)reading.traverse(o=>{
+      if(o instanceof Mesh)o.material.onBeforeCompile=desk.material.onBeforeCompile;
+    });
     if (root.getObjectByName('Light_Kitchen')) installFixtures(root,this.group,this.undo);
     this.curtains = new LivingCurtains(root, this.group, this.undo);
     if (this.devices) this.drapes = roomDrapes(root,this.group,this.undo);
@@ -48,6 +61,7 @@ export class InteriorDetail implements FeatureModule {
   dispose() {
     this.fitout=undefined;
     this.sharedBath=undefined;
+    this.connectTV=undefined;
     this.curtains = undefined;
     this.drapes = undefined;
     this.group.removeFromParent();

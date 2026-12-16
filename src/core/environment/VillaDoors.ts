@@ -1,4 +1,5 @@
 import { Box3, Group, Mesh, Vector3 } from 'three';
+import { fitHardware } from './DoorHardware';
 import { omitParts, Parts } from './InteriorParts';
 import type { Object3D, Scene, Ray, MeshStandardMaterial, BufferGeometry } from 'three';
 import type { FeatureModule } from '../../types/houseState';
@@ -37,7 +38,9 @@ function glazedPanel(root:Object3D, frame:Object3D, undo:(()=>void)[]) {
       p.box(metal.material,[x,y,z+s*.58],[.059,2.43,.052]);
       p.box(metal.material,[x,y+s*1.19,z],[.059,.05,1.147]);
     }
-    p.box(metal.material,[x-.046,8.044,z+.522],[.041,.328,.033]);
+    // Seat the two pull feet on the 52 mm stile, clear of the glass.
+    for(const y of [7.924,8.164])p.box(metal.material,[x-.052,y,z+.58],[.049,.026,.027]);
+    p.box(metal.material,[x-.078,8.044,z+.58],[.024,.328,.026]);
     p.finish();
     undo.push(()=>p.group.traverse(o=>{if(o instanceof Mesh)o.geometry.dispose();}));
   }else{
@@ -113,6 +116,7 @@ class Leaf {
         undo.push(()=>{ this.split.removeFromParent(); this.split.clear(); });
       }
     }
+    if(fitHardware(root,this.group,key,panel,slides[key]??0,undo))this.size.x+=.106;
     this.group.userData.deviceKey = key;
     this.place(0);
     this.portal.min.set(Math.min(this.barrier.ax,this.barrier.bx), this.barrier.bottom, Math.min(this.barrier.az,this.barrier.bz));

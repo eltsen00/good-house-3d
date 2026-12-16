@@ -1,8 +1,9 @@
 import {
-  Box3, CatmullRomCurve3, DoubleSide, LatheGeometry, Mesh, MeshStandardMaterial, SphereGeometry,
+  Box3, CatmullRomCurve3, DoubleSide, LatheGeometry, Mesh, MeshStandardMaterial,
   TubeGeometry, Vector2, Vector3,
 } from 'three';
 import type { Group,Object3D } from 'three';
+import { cabinetOffset, mountTV } from './MediaWall';
 import { Parts } from './InteriorParts';
 import type { Finish,Point,Undo } from './InteriorParts';
 import { randomSequence } from './TreeGrowth';
@@ -15,8 +16,8 @@ export function accents(root:Object3D,parent:Group,undo:Undo) {
     return material;
   }
   const leaf=finish(0x60805c),tip=finish(0x92a96e),stem=finish(0x645238);
-  const walnut=finish(0x614434),bronze=finish(0xbd9662,.6,.33),cream=finish(0xffefd4);
-  const celadon=finish(0x74938a,.04,.29),umber=finish(0x95442d),ink=finish(0x324554);
+  const walnut=finish(0x614434),bronze=finish(0xbd9662,.6,.33);
+  const celadon=finish(0x74938a,.04,.29),ink=finish(0x324554);
 
   // Eucalyptus stems emerge through the actual vase mouths. Opposed leaves
   // twist along a curved stem, getting smaller and paler near its tip.
@@ -43,16 +44,6 @@ export function accents(root:Object3D,parent:Group,undo:Undo) {
           });
         }
       }
-    }
-  }
-
-  function books(parts:Parts,x:number,y:number,z:number) {
-    for(const [i,cover] of [ink,umber].entries()){
-      const h=y+.019+.039*i,w=.286-i*.045;
-      parts.box(cream,[x,h,z],[w-.015,.03,.187],.002);
-      for(const s of [-1,1]) parts.box(cover,[x,h+s*.017,z],[w,.004,.194],.001);
-      parts.box(cover,[x,h,z+.094],[w,.038,.008],.002);
-      for(const s of [-1,1]) parts.box(bronze,[x+s*.08,h,z+.099],[.006,.032,.0015],.0004);
     }
   }
 
@@ -90,38 +81,14 @@ export function accents(root:Object3D,parent:Group,undo:Undo) {
 
   if(root.getObjectByName('Family_Lounge_Console')) {
     const family=new Parts('Core_Lounge_Decor',parent);
-    // The exported screen floats 31 cm in front of the divider.
-    // Recessed mounting frame, steel rails and cable trunking.
-    family.box(walnut,[3.85,4.81,.132],[1.675,1.008,.125],.018);
-    family.box(ink,[3.85,4.81,.211],[1.195,.673,.034]);
-    for (const x of [3.54,4.16]) {
-      family.box(ink,[x,4.81,.365],[.064,.63,.047]);
-      for(const y of [4.59,5.03]) family.box(bronze,[x,y,.285],[.056,.054,.135]);
-    }
-    family.box(ink,[3.85,4.537,.276],[.082,.525,.134]);
-    for (let i=0;i<28;i++) {
-      const x=2.647+i*.089;
-      family.box(walnut,[x,5.115,-.068],[.037,2.858,.024],.004);
-    }
-    // A shallow framed triptych on the corridor face.
-    for (let i=0;i<3;i++) {
-      const x=3.85+(i-1)*.616;
-      family.box(bronze,[x,5.19,-.094],[.543,.922,.034]);
-      family.box(cream,[x,5.19,-.114],[.517,.895,.009]);
-      const disk=(mat:Finish,u:number,y:number,w:number,h:number,z:number)=>{
-        family.add(mat,new SphereGeometry(1,36,20).scale(w,h,.003).translate(x+u,y,z));
-      };
-      disk(i===1?umber:bronze,.074,5.39,.094,.094,-.12);
-      disk(i===1?ink:celadon,-.052,5.06,.162,.227,-.123);
-      disk(i===1?celadon:ink,.084,4.967,.129,.134,-.126);
-    }
-    fronts(family,3.85,3.964,.396,2.30,.54,false);
-    books(family,4.813,4.274,.203);
-    books(family,3.574,4.07,1.63);
+    const connect=mountTV(root,family,walnut,ink,undo);
+    const dz=connect ? cabinetOffset : 0;
+    fronts(family,3.85,3.964,.396+dz,2.30,.54,false);
     const vase=[[0,0],[.077,0],[.10,.063],[.096,.133],[.045,.202],
       [.038,.235],[.043,.242],[.037,.242],[.029,.223],[.034,.196]];
-    family.add(celadon,new LatheGeometry(vase.map(([r,h])=>new Vector2(r,h)),48).translate(2.858,4.274,.223));
-    sprigs(family,[2.858,4.512,.223],.332);
+    family.add(celadon,new LatheGeometry(vase.map(([r,h])=>new Vector2(r,h)),48).translate(2.858,4.274,.223+dz));
+    sprigs(family,[2.858,4.512,.223+dz],.332);
     family.finish();
+    return connect;
   }
 }

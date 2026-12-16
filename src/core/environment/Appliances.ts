@@ -6,6 +6,7 @@ import type { Object3D, Scene } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { FeatureModule, HouseState } from '../../types/houseState';
 import type { VillaDevices } from '../../modules/interaction/VillaDevices';
+import { screenFront } from './MediaWall';
 
 export class Appliances implements FeatureModule {
   readonly id = 'villa-appliances';
@@ -33,7 +34,7 @@ export class Appliances implements FeatureModule {
     root.add(this.root);
     const display = new MeshBasicMaterial({map:this.texture,toneMapped:false});
     for(const [key,x,y,z,width] of [
-      ['Living_TV',4.346,1.482,-.401,1.63],['Family_Lounge_TV',3.85,4.81,.489,1.48],
+      ['Living_TV',4.346,1.482,-.401,1.63],['Family_Lounge_TV',3.85,4.81,screenFront+.003,1.48],
     ] as const) {
       const screen = new Mesh(new PlaneGeometry(width,width*9/16),display);
       screen.position.set(x,y,z);
