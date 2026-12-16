@@ -111,7 +111,8 @@ export function installFixtures(root: Object3D, parent: Group, undo: Undo) {
   const baths=mount('Bathrooms');
   for (const lamp of bathCeilings) {
     const slab=lamp.y<4 ? 3.254 : lamp.y<7 ? 6.62 : 9.92;
-    for (const depth of lamp.z) disc(baths,bronze,lamp.x,depth,lamp.y+.1425,slab,.084);
+    lamp.z.forEach((depth,i) => disc(baths,bronze,
+      i && 'secondX' in lamp ? lamp.secondX : lamp.x,depth,lamp.y+.1425,slab,.084));
   }
   baths.finish();
 }

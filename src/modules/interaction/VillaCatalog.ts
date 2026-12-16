@@ -52,7 +52,9 @@ const kitchen = room('一楼 · 厨房');
 kitchen('Kitchen_Fridge', '冰箱冷藏室','fridge',[-7,.66,-5.5,-6.11,2.28,-4.56]);
 kitchen('ColdDrawer', '冷冻抽屉','drawer');
 kitchen('Kitchen_Hood', '抽油烟机','hood',[-3.9,1.78,-5.56,-2.82,2.36,-4.89]);
-kitchen('SideCupboard','备餐吊柜','cupboard');
+kitchen('SideCupboard_L','备餐吊柜 · 左','cupboard');
+kitchen('SideCupboard','备餐吊柜 · 中','cupboard');
+kitchen('SideCupboard_R','备餐吊柜 · 右','cupboard');
 kitchen('UnderSink','水槽下柜','drawer');
 for(let i=0;i<4;i++) kitchen('PrepDoor_'+i,'备餐地柜 · '+(i+1),'cupboard');
 for (const col of [0,3,4,5]) for (let row=0;row<3;row++) {
@@ -98,8 +100,7 @@ for (const [key, label, base] of [
   bed('Wardrobe_' + key, '衣柜', undefined, [x,base+.05,z,right,base+2.53,back]);
 }
 room('一楼 · 老人房')('Door_Senior_Suite', '套间门','door');
-for (const [id, label] of [['Senior','一楼 · 卫生间'], ['West','二楼 · 西卫'],
-  ['East','二楼 · 东卫'], ['Main','三楼 · 卫生间']] as const) {
+for (const [id, label] of [['Senior','一楼 · 卫生间'], ['East','二楼 · 家庭浴室'], ['Main','三楼 · 卫生间']] as const) {
   const bath = room(label);
   bath('Door_Bath_' + id, '卫生间门','door');
   const { x,y,z,facing } = vanityLayout.find(insert => insert.name === id)!;
@@ -109,6 +110,7 @@ for (const [id, label] of [['Senior','一楼 · 卫生间'], ['West','二楼 · 
   bath('Fan_' + id, '换气扇','fan');
   bath('Shower_Glass_' + id, '淋浴隔断');
 }
+room('二楼 · 家庭浴室')('Family_Bathtub','亲子浴缸');
 const family = room('二楼 · 家庭厅');
 family('Family_Lounge_TV', '电视','tv');
 family('Family_Lounge_Console', '电视柜');

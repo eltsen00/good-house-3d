@@ -382,6 +382,7 @@ export class HouseViewer {
       this.registerModule(new RoomShadows());
       const interior = this.modules.get('interior-detail') as InteriorDetail | undefined;
       interior?.fitout?.connect(this.walker);
+      interior?.sharedBath?.connect(this.walker);
     }
     this.picker.useVilla();
     // Keep existing texture bindings. Sharpen oblique views of floors,

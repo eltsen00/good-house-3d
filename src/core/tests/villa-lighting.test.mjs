@@ -100,9 +100,9 @@ test('villa fixture and window shadows respect daylight, manual control, relocat
   base.dispose();
 });
 
-test('four vanities share one front-facing mirror, hidden outside the bathrooms and removed on teardown', () => {
+test('three vanities share one front-facing mirror, hidden outside the bathrooms and removed on teardown', () => {
   const root = new Object3D(), scene = new Scene(), camera = new PerspectiveCamera();
-  for (const name of ['Senior','West','East','Main']) {
+  for (const name of ['Senior','East','Main']) {
     const vanity = new Object3D();
     vanity.name = 'Bath_Vanity_' + name;
     root.add(vanity);
@@ -111,7 +111,7 @@ test('four vanities share one front-facing mirror, hidden outside the bathrooms 
   mirrors.init(scene,root);
   const mirror = scene.getObjectByName('Core_VanityMirror');
   assert.equal(scene.children.length,1);
-  for (const [x,y,z,expected] of [[1.7,1.6,-3.4,.3655],[-6.4,5.2,1.3,-4.9565],
+  for (const [x,y,z,expected] of [[1.7,1.6,-3.4,.3655],[-6.4,5.2,1.3,-2.5415],
     [-4.18,5.2,1.6,-2.5415],[-6.25,8.52,2.1,-4.3925]]) {
     camera.position.set(x,y,z);
     mirrors.update();
@@ -250,15 +250,21 @@ test('bathroom ceiling pairs reuse the bedroom lights without an extra vanity so
     base.update(1/60,state);
     lighting.update(1/60,state);
   };
-  for(const [x,y,z1,z2] of [[1.2315,3.0575,-4.685,-3.408],[-6.024,6.4275,1.499,3.056],
-      [-3.691,6.4275,1.499,3.056],[-5.75,9.7275,2.091,3.505]]) {
+  for(const [x,y,z1,z2] of [[1.2315,3.0575,-4.685,-3.408],
+      [-3.691,6.4275,1.72,2.38],[-5.75,9.7275,2.091,3.505]]) {
     camera.position.set(x,y-1.3,(z1+z2)/2);
     frame();
     assert.equal(main.intensity,left.intensity);
     assert.ok(main.intensity>0 && right.intensity===0);
     assert.equal(main.distance,left.distance);
     assert.deepEqual(main.position.toArray(),[x,y-.065,z1]);
-    assert.deepEqual(left.position.toArray(),[x,y-.065,z2]);
+    assert.deepEqual(left.position.toArray(),[x===-3.691?-5.82:x,y-.065,z2]);
+    if (x===-3.691) {
+      camera.position.x=-5.95;
+      frame();
+      assert.ok(main.intensity>0 && left.intensity>0);
+      assert.equal(main.position.x,x);
+    }
   }
   camera.position.set(-4.75,5.5,-3);
   frame();

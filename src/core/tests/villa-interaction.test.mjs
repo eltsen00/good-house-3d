@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
-import { BoxGeometry, Group, Mesh, MeshStandardMaterial, Raycaster, Vector3 } from 'three';
+import { Box3, BoxGeometry, Group, Mesh, MeshStandardMaterial, Raycaster, Vector3 } from 'three';
 
 const server = await createServer({
   root: fileURLToPath(new URL('../../../', import.meta.url)), configFile: false, appType: 'custom',
@@ -11,7 +11,7 @@ const server = await createServer({
 after(() => server.close());
 const { byNode, villaItems } = await server.ssrLoadModule('/src/modules/interaction/VillaCatalog.ts');
 const { VillaPicking } = await server.ssrLoadModule('/src/modules/interaction/VillaPicking.ts');
-const { LivingCurtains } = await server.ssrLoadModule('/src/core/environment/LivingCurtains.ts');
+const { LivingCurtains,roomDrapes } = await server.ssrLoadModule('/src/core/environment/LivingCurtains.ts');
 
 function fixture(t) {
   const root = new Group();
@@ -146,6 +146,33 @@ test('cloth closes across the centre, opens symmetrically, retains the rail and 
   undo.forEach(restore => restore());
   assert.ok(cloth.visible && rail.visible);
   parent.children.forEach(sheet => sheet.geometry.dispose());
+});
+
+test('all three balcony curtains clear the highest sill throughout travel', t=>{
+  const {root,hit}=fixture(t);
+  const parent=new Group(),undo=[];
+  for(const floor of [2,3]){
+    const cloth=hit('Curtain_Floor_0'+floor).object;
+    cloth.scale.set(10,2.92,.06);
+    cloth.position.set(-1.98,floor===2?5.1:8.4,5.42);
+  }
+  const tracks=[['Study_Drape','Bedroom_2F_West',3.75],['Curtain_Floor_02','FamilyRoom',3.77],
+    ['Curtain_Floor_03','MasterSuite',7.06]];
+  for(const [,name,top] of tracks){
+    const sill=hit('Sill_Window_'+name).object;
+    sill.scale.set(1.29,.116,.657);
+    sill.position.set(0,top-.058,5.13);
+  }
+  const drapes=roomDrapes(root,parent,undo);
+  for(const [key,,top] of tracks){
+    const track=parent.getObjectByName('Track_'+key);
+    for(let i=0;i<=20;i++){
+      drapes.get(key).update(1,i/20);
+      assert.ok(new Box3().setFromObject(track,true).min.y>top+.01);
+    }
+  }
+  parent.traverse(o=>o.geometry?.dispose());
+  undo.reverse().forEach(fn=>fn());
 });
 
 test('dining globe bases and support rail both select the pendant, not the table', t=>{

@@ -222,9 +222,38 @@ export function drivewayCar(house:Object3D,parent:Group) {
     mesh.castShadow=mesh.receiveShadow=true;
     car.add(mesh);
   }
+  // The garage export has transverse wheels and no wheel arches. Share
+  // the driveway geometry, but keep its indoor shading and pick target.
+  const body=house.getObjectByName('Garage_Car_Body');
+  const parked=body?.visible && body.parent ? car.clone() : undefined;
+  if(parked && body?.parent){
+    parked.name='Garage_Car_Body_Curated';
+    parked.position.set(-5.526,.087,3.286);
+    parked.scale.set(.89,.94,.875);
+    parked.rotation.y=-Math.PI/2;
+    const panel=body.children.find(o=>o instanceof Mesh);
+    for(const part of parked.children) if(part instanceof Mesh){
+      const material=part.material.clone();
+      if(part.material===paint) material.color.setHex(0x627889);
+      if(panel instanceof Mesh){
+        material.onBeforeCompile=panel.material.onBeforeCompile;
+        material.customProgramCacheKey=panel.material.customProgramCacheKey;
+      }
+      part.material=material;
+    }
+    body.parent.updateWorldMatrix(true,false);
+    parked.applyMatrix4(body.parent.matrixWorld.clone().invert());
+    body.parent.add(parked);
+    body.visible=false;
+  }
   source.visible=false;
   parent.add(car);
   return ()=>{
+    if(parked && body){
+      parked.removeFromParent();
+      for(const part of parked.children) if(part instanceof Mesh) part.material.dispose();
+      body.visible=true;
+    }
     source.visible=true;
     car.removeFromParent();
     for (const mesh of car.children) if (mesh instanceof Mesh) mesh.geometry.dispose();

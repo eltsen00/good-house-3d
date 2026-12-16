@@ -15,8 +15,9 @@ function bath(ceiling: typeof bathCeilings[number]): Room {
   const [x, floor, z] = ceiling.room;
   return {
     key: 'Bath_Vanity_'+ceiling.name,
-    bounds: new Box3().setFromCenterAndSize(new Vector3(x, floor + 1.5, z), new Vector3(2.18, 3, 2.92)),
-    positions: ceiling.z.map(depth => new Vector3(ceiling.x, ceiling.y - .065, depth)),
+    bounds: new Box3().setFromCenterAndSize(new Vector3(x, floor + 1.5, z), new Vector3(ceiling.name==='East' ? 4.5 : 2.18, 3, 2.92)),
+    positions: ceiling.z.map((depth,i) => new Vector3(
+      i && 'secondX' in ceiling ? ceiling.secondX : ceiling.x, ceiling.y - .065, depth)),
     bath: true,
   };
 }

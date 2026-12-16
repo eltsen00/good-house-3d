@@ -8,7 +8,7 @@ import { vanityLayout } from './VanityLayout';
 const inserts = vanityLayout.map(({name,x,y,z,facing}) => ({ name, centre: new Vector3(x,y,z), facing }));
 
 /** The bathrooms have separate walls. A single planar pass can serve all
- * four, without back-to-back mirrors triggering recursive scene renders. */
+ * three, without back-to-back mirrors triggering recursive scene renders. */
 export class BathroomMirrors implements FeatureModule {
   readonly id = 'bathroom-mirrors';
   private readonly mirror = new Reflector(new CircleGeometry(.368, 96), {
@@ -58,9 +58,9 @@ export class BathroomMirrors implements FeatureModule {
       const forward = (eye.x-centre.x)*facing;
       // Only draw from inside this bathroom, never from behind the wall
       // or from the neighbouring vanity on the same floor.
-      if (forward < .025 || forward > 2.38 || Math.abs(eye.y-centre.y) > 1.56) continue;
+      if (forward < .025 || forward > (name === 'East' ? 4.42 : 2.38) || Math.abs(eye.y-centre.y) > 1.56) continue;
       const along = (centre.z-eye.z)*facing;
-      if (along < -.75 || along > 2.46) continue;
+      if (along < (name === 'East' ? -.53 : -.75) || along > 2.46) continue;
       this.mirror.position.copy(centre);
       this.mirror.userData.vanity = name;
       this.mirror.rotation.y = facing * Math.PI/2;

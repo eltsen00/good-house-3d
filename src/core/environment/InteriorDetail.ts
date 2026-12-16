@@ -7,6 +7,7 @@ import { softFurnishings } from './SoftFurnishings';
 import { kitchenDetail } from './KitchenDetail';
 import { KitchenFitout } from './KitchenFitout';
 import { installFixtures } from './FixtureMounts';
+import { familyBath } from './FamilyBath';
 import { accents } from './RoomAccents';
 
 export class InteriorDetail implements FeatureModule {
@@ -14,6 +15,7 @@ export class InteriorDetail implements FeatureModule {
   private readonly group=new Group();
   private readonly undo:(()=>void)[]=[];
   fitout?: KitchenFitout;
+  sharedBath?: ReturnType<typeof familyBath>;
   private curtains?: LivingCurtains;
   private drapes?: Map<string,LivingCurtains>;
   constructor(private readonly devices?: VillaDevices) {}
@@ -22,6 +24,7 @@ export class InteriorDetail implements FeatureModule {
     this.group.name='Core_InteriorDetail';
     root.updateWorldMatrix(true,true);
     root.add(this.group);
+    this.sharedBath=familyBath(root,this.group,this.undo);
     softFurnishings(root,this.group,this.undo);
     kitchenDetail(root,this.group,this.undo);
     if(this.devices && root.getObjectByName('Kitchen_Millwork')) {
@@ -35,6 +38,7 @@ export class InteriorDetail implements FeatureModule {
 
   update(delta: number, state: HouseState) {
     this.fitout?.update(delta);
+    this.sharedBath?.update(delta);
     this.curtains?.update(delta, state.smart.curtainOpenRatio);
     if (this.drapes && this.devices) {
       for (const [key,drape] of this.drapes) drape.update(delta,this.devices.curtains[key] ?? .8);
@@ -43,6 +47,7 @@ export class InteriorDetail implements FeatureModule {
   reset() { this.fitout?.reset(); }
   dispose() {
     this.fitout=undefined;
+    this.sharedBath=undefined;
     this.curtains = undefined;
     this.drapes = undefined;
     this.group.removeFromParent();

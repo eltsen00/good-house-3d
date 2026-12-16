@@ -99,6 +99,27 @@ test('smoothing exported chamfers preserves UVs and restores original vertex nor
   assert.equal(parent.children.length,0);
 });
 
+test('garage car shares geometry and clears rear storage and closed garage door', ()=>{
+  const house=new Group(), parent=new Group(), source=new Group(), garage=new Group(), stock=new Group();
+  source.name='Driveway_Car_02';
+  stock.name='Garage_Car_Body';
+  garage.position.set(-5.526,.087,3.175);
+  garage.add(stock);
+  house.add(garage,source);
+  const restore=drivewayCar(house,parent);
+  const sedan=garage.getObjectByName('Garage_Car_Body_Curated');
+  assert.equal(stock.visible,false);
+  const bounds=new Box3().setFromObject(sedan,true);
+  assert.ok(Math.abs(bounds.min.y-.087)<.002);
+  assert.ok(bounds.min.z>1.065 && bounds.max.z<5.61);
+  assert.ok(bounds.min.x>-7 && bounds.max.x<-4.3);
+  assert.equal(sedan.children[0].geometry,parent.children[0].children[0].geometry);
+  assert.notEqual(sedan.children[0].material,parent.children[0].children[0].material);
+  restore();
+  assert.equal(garage.children.length,1);
+  assert.equal(stock.visible,true);
+});
+
 test('car stays inside the parking area, touches the paving and leaves original mesh intact', ()=>{
   const house=new Group(), parent=new Group(), source=new Group();
   source.name='Driveway_Car_02';

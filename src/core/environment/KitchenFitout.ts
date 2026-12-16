@@ -56,7 +56,10 @@ export class KitchenFitout {
     for(const node of mill.children) if(node instanceof Mesh){
       const name=node.material.name;
       if(['Sage Upholstery','Champagne trim','Bedroom opal','Midnight wool','Clay rose'].includes(name)) hide(node,undo);
-      else if(['Natural Oak','Parchment','Mist enamel','Graphite Metal','Brushed Steel'].includes(name)){
+      else if(name==='Mist enamel'||name==='Biscuit stoneware') {
+        omitParts(node,undo,b=>b.max.x< -6.1 || (b.min.x> -4.55 && b.max.x< -3.82 && b.min.y>.94 && b.max.y<1.28 && b.max.z< -5.18));
+      }
+      else if(['Natural Oak','Parchment','Graphite Metal','Brushed Steel'].includes(name)){
         omitParts(node,undo,b=>b.max.x< -6.1 || (name==='Graphite Metal' && b.min.y>1.8));
       }
     }
@@ -69,7 +72,7 @@ export class KitchenFitout {
     this.fridge();
     this.storage();
     this.prep();
-    this.hoodWall(root, mill);
+    this.hoodWall(root);
     this.hood();
     this.bathrooms(root);
   }
@@ -268,21 +271,31 @@ export class KitchenFitout {
     upper.box(oak,[-6.98,2.104,-2.53],[.051,.92,1.67]);
     for(const y of [1.66,2.088,2.55])upper.box(oak,[-6.819,y,-2.53],[.372,.032,1.67]);
     for(const z of [-3.35,-2.81,-2.25,-1.71])upper.box(oak,[-6.819,2.102,z],[.372,.912,.027]);
-    for(const z of [-3.083,-1.98])upper.box(milk,[-6.611,2.104,z],[.04,.89,.528]);
-    for(const z of [-2.657,-2.41])for(const y of [1.677,2.105]){
+    for(const z of [-3.20,-2.96,-2.657,-2.41,-2.10,-1.86])for(const y of [1.677,2.105]){
       porcelain(upper,y>2?blue:milk,-6.79,y,z,[[0,0],[.08,0],[.081,.2],[.07,.21],[0,.21]]);
       upper.add(steel,new CylinderGeometry(.081,.081,.016,32).translate(-6.79,y+.213,z));
     }
     upper.finish();
-    const a=this.moving('SideCupboard',-6.604,-2.796,.535,1.66,.89,1.55,0,-Math.PI/2);
-    a.box(milk,[.268,2.104,0],[.535,.89,.04]);
-    a.box(gold,[.463,1.828,-.041],[.018,.181,.053]);
-    a.finish();
+    for(const [key,z] of [['SideCupboard_R',-3.344],['SideCupboard',-2.794],['SideCupboard_L',-2.244]] as const) {
+      const door=this.moving(key,-6.604,z,.528,1.66,.89,1.55,0,-Math.PI/2);
+      door.box(milk,[.264,2.104,0],[.528,.89,.04]);
+      door.box(gold,[.46,1.828,-.041],[.018,.181,.053]);
+      door.finish();
+    }
+    // Two staggered rows keep the widest parts clear of each other,
+    // the sink lip, the hotplate and the rear tiles.
+    const jars = new Parts('Core_KitchenJars',this.parent);
+    for (const [x,z,r,h,mat] of [[-4.43,-5.34,.082,.23,blue],[-4.19,-5.34,.095,.27,milk],
+      [-4.345,-5.123,.067,.151,milk],[-4.14,-5.112,.071,.183,blue]] as const) {
+      porcelain(jars,mat,x,.946,z,[[0,0],[.8*r,0],[r,.14*h],[r,.58*h],[.97*r,.69*h],[.6*r,.86*h],[.6*r,.93*h],[0,.93*h]]);
+      jars.add(oak,new CylinderGeometry(.63*r,.63*r,.019,36).translate(x,.955+h*.93,z));
+    }
+    jars.finish();
   }
 
-  private hoodWall(root:Object3D, mill:Object3D) {
+  private hoodWall(root:Object3D) {
     // Close the gap between the stair enclosure (z=-5.032) and the
-    // kitchen lining (z=-5.565). Reuse both finishes from the GLB.
+    // kitchen lining (z=-5.565). Keep the side wall in plain plaster.
     const stair = root.getObjectByName('Stair_Enclosure_1');
     const wall = stair?.children.find(n=>n instanceof Mesh && n.material.name==='Warm Off White');
     if (!(wall instanceof Mesh)) return;
@@ -290,16 +303,8 @@ export class KitchenFitout {
     p.add(wall.material,new BoxGeometry(.098,3.32,.536).translate(-2.351,1.66,-5.298));
     // Continuous finish across the two stair-wall seams above the hob.
     p.add(wall.material,new BoxGeometry(.012,3.32,.698).translate(-2.402,1.66,-5.216));
-    const tile = mill.children.find(n=>n instanceof Mesh && n.material.name==='Warm Ceramic Tile');
-    if (tile instanceof Mesh) {
-      // Continue the four courses around the corner to the counter edge.
-      p.add(wall.material,new BoxGeometry(.055,1.051,.628).translate(-2.4335,1.4735,-5.251));
-      p.box(this.m.steel,[-2.437,1.4735,-4.934],[.058,1.051,.008],.002);
-      for (let i=0;i<7;i++) for (let j=0;j<4;j++) {
-        p.box(tile.material,[-2.463,1.079375+j*.26275,-5.506+(i+.5)*.0813],
-          [.008,.261,.0795],.0012);
-      }
-    }
+    // Fill the narrow gap at the end of the worktop and backsplash.
+    p.add(wall.material,new BoxGeometry(.059,3.32,.628).translate(-2.4375,1.66,-5.251));
     p.finish();
   }
 

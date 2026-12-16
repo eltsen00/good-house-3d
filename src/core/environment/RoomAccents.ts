@@ -1,5 +1,5 @@
 import {
-  Box3, CatmullRomCurve3, DoubleSide, LatheGeometry, Mesh, MeshStandardMaterial,
+  Box3, CatmullRomCurve3, DoubleSide, LatheGeometry, Mesh, MeshStandardMaterial, SphereGeometry,
   TubeGeometry, Vector2, Vector3,
 } from 'three';
 import type { Group,Object3D } from 'three';
@@ -90,6 +90,31 @@ export function accents(root:Object3D,parent:Group,undo:Undo) {
 
   if(root.getObjectByName('Family_Lounge_Console')) {
     const family=new Parts('Core_Lounge_Decor',parent);
+    // The exported screen floats 31 cm in front of the divider.
+    // Recessed mounting frame, steel rails and cable trunking.
+    family.box(walnut,[3.85,4.81,.132],[1.675,1.008,.125],.018);
+    family.box(ink,[3.85,4.81,.211],[1.195,.673,.034]);
+    for (const x of [3.54,4.16]) {
+      family.box(ink,[x,4.81,.365],[.064,.63,.047]);
+      for(const y of [4.59,5.03]) family.box(bronze,[x,y,.285],[.056,.054,.135]);
+    }
+    family.box(ink,[3.85,4.537,.276],[.082,.525,.134]);
+    for (let i=0;i<28;i++) {
+      const x=2.647+i*.089;
+      family.box(walnut,[x,5.115,-.068],[.037,2.858,.024],.004);
+    }
+    // A shallow framed triptych on the corridor face.
+    for (let i=0;i<3;i++) {
+      const x=3.85+(i-1)*.616;
+      family.box(bronze,[x,5.19,-.094],[.543,.922,.034]);
+      family.box(cream,[x,5.19,-.114],[.517,.895,.009]);
+      const disk=(mat:Finish,u:number,y:number,w:number,h:number,z:number)=>{
+        family.add(mat,new SphereGeometry(1,36,20).scale(w,h,.003).translate(x+u,y,z));
+      };
+      disk(i===1?umber:bronze,.074,5.39,.094,.094,-.12);
+      disk(i===1?ink:celadon,-.052,5.06,.162,.227,-.123);
+      disk(i===1?celadon:ink,.084,4.967,.129,.134,-.126);
+    }
     fronts(family,3.85,3.964,.396,2.30,.54,false);
     books(family,4.813,4.274,.203);
     books(family,3.574,4.07,1.63);

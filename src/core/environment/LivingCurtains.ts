@@ -82,11 +82,18 @@ export function roomDrapes(root: Object3D, parent: Group, undo: (()=>void)[]) {
       const track = new Group();
       track.name = 'Track_' + key;
       track.userData.drape = key;
-      track.position.set(x,centre.y,centre.z);
+      const balcony = node.name.startsWith('Curtain_Floor_');
+      // The sloped sill starts at z=4.803, well before the metal track.
+      // Size the cloth to clear its highest point even at the lowest fold.
+      const sill = key==='Study_Drape' ? 'Bedroom_2F_West' : key==='Curtain_Floor_02' ? 'FamilyRoom' : 'MasterSuite';
+      const ramp = balcony && root.getObjectByName('Sill_Window_'+sill);
+      const hem = ramp ? new Box3().setFromObject(ramp).max.y+.026 : bounds.min.y;
+      const height = balcony ? bounds.max.y-hem : size.y;
+      track.position.set(x,bounds.max.y-height/2,centre.z);
       if (side) track.rotation.y = x > 0 ? Math.PI/2 : -Math.PI/2;
       else if (centre.z < 0) track.rotation.y = Math.PI;
       const group = new Group();
-      group.scale.set(span / 5.14, size.y / 2.95, .66);
+      group.scale.set(span / 5.14, height / 2.95, .66);
       group.position.set(-4.65*group.scale.x,-1.56*group.scale.y,-5.52*group.scale.z);
       parent.add(track);
       track.add(group);

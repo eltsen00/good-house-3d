@@ -12,7 +12,7 @@ import type { VillaDevices } from '../../modules/interaction/VillaDevices';
 const slides: Record<string, number> = {
   Door_Bedroom_1F_Senior: -1.028, Door_Bedroom_2F_A: 1.026, Door_Bedroom_2F_B: -1.028,
   Door_Bedroom_2F_C: 1.026, Door_Bedroom_3F_Master: 1.026, Door_Bedroom_3F_Guest: -1.028,
-  Door_Bath_East: -.946, Door_Bath_West: -.946, Door_Bath_Main: -.946, Door_Bath_Senior: .788,
+  Door_Bath_East: -.946, Door_Bath_Main: -.946, Door_Bath_Senior: .788,
   Door_Garage_Internal: 1.035, Door_Senior_Suite: 1.07,
   Door_Balcony_FamilyRoom: -1.294, Door_Balcony_Bedroom_2F_West: 1.037,
   Door_Balcony_MasterSuite: 1.294, Door_SkyLounge: -1.214,

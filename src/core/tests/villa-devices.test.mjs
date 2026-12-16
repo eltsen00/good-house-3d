@@ -206,12 +206,48 @@ function fitout(t) {
   return {unit,walker,devices,parts,run,toggle};
 }
 
+test('all three upper doors move independently and reset to their closed stops', t=>{
+  const {unit,toggle,run,devices}=fitout(t);
+  const panels=unit.motions.filter(o=>o.key.startsWith('SideCupboard'));
+  assert.equal(panels.length,3);
+  for(const door of panels){
+    toggle(door.key);run();
+    for(const other of panels)assert.equal(other.t,Number(door===other));
+    assert.ok(door.barrier.bx-door.barrier.ax>.52);
+    toggle(door.key);run();
+  }
+  panels.forEach(o=>toggle(o.key));run();
+  assert.ok(panels.every(o=>o.t===1));
+  devices.resetVilla();unit.reset();
+  assert.ok(panels.every(o=>o.t===0));
+});
+
+test('family bath connects both halves, seals the old entrance and blocks the tub', async t=>{
+  const {bathZone,bathObstacles}=await server.ssrLoadModule('/src/core/environment/FamilyBath.ts');
+  const old=new Mesh(new BoxGeometry(.20,2.9,2.9),new MeshStandardMaterial());
+  old.position.set(-4.765,5.11,2.19);
+  const world=new WalkCollisionWorld();
+  world.setModel(old);
+  t.after(()=>{old.geometry.dispose();old.material.dispose();world.clear()});
+  assert.ok(world.overlaps(body(-4.76,3.686,1.55)));
+  world.replaceObstacles(bathObstacles().map(replacement=>({original:bathZone,replacement})));
+  for(let x=-4.1;x>=-6;x-=.05){
+    assert.equal(world.overlaps(body(x,3.686,1.55)),false);
+    assert.ok(Math.abs(world.floorAt(x,1.55,3.55,3.72)-3.684)<.001);
+  }
+  assert.ok(world.overlaps(body(-6.24,3.686,.6)));
+  assert.ok(!world.overlaps(body(-4.1,3.686,.6)));
+  assert.ok(world.overlaps(body(-5.68,3.686,2.52)));
+  assert.ok(!byNode.has('Door_Bath_West') && !byNode.has('Fan_West'));
+  assert.ok(byNode.has('Family_Bathtub'));
+});
+
 test('relocated prep run clears the full fridge swing and the freezer slides independently', t=>{
   const {unit,walker,toggle,run}=fitout(t);
   const fridge=unit.motions.find(m=>m.key==='Kitchen_Fridge');
   const cold=unit.motions.find(m=>m.key==='ColdDrawer');
-  assert.equal(unit.motions.length,20);
-  assert.equal(walker.barriers.length,20);
+  assert.equal(unit.motions.length,22);
+  assert.equal(walker.barriers.length,22);
   assert.ok(walker.changes[0].replacement.min.z-fridge.barrier.az>1.1);
   toggle(fridge.key);run();
   assert.equal(fridge.t,1);

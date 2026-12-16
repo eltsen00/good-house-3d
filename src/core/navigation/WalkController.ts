@@ -121,6 +121,14 @@ export class WalkController {
     this.world.doors = doors;
   }
 
+  replaceRoom(original: Box3, replacements: Box3[]) {
+    const doors = this.world.doors;
+    const changes: {original:Box3; replacement?:Box3}[] = [{original}];
+    for (const replacement of replacements) changes.push({original:new Box3(),replacement});
+    this.world.replaceObstacles(changes);
+    this.world.doors = doors;
+  }
+
   installFurniture(changes: {original:Box3;replacement:Box3}[], barriers:DoorBarrier[]) {
     const doors = this.world.doors;
     this.world.replaceObstacles(changes);
@@ -153,7 +161,7 @@ export class WalkController {
    * models. Never add all render meshes to the baked collision snapshot. */
   syncLivingFurniture(root: Object3D): void {
     const changes = [];
-    for (const name of ['Living_CoffeeTable', 'Living_Sofa_Main_1']) {
+    for (const name of ['Living_CoffeeTable', 'Living_Sofa_Main_1', 'Garage_Car_Body']) {
       const stock = root.getObjectByName(name);
       const current = root.getObjectByName(name + '_Curated');
       if (!stock || stock.visible || !current?.visible) continue;

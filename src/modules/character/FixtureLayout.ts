@@ -11,8 +11,7 @@ export const fixedEmitters = {
 // Keep room selection bounds independent of the two measured disc centres.
 export const bathCeilings = [
   { name: 'Senior', room: [1.13, .054, -3.96], x: 1.2315, y: 3.0575, z: [-4.685, -3.408] },
-  { name: 'West', room: [-5.9, 3.654, 2.19], x: -6.024, y: 6.4275, z: [1.499, 3.056] },
-  { name: 'East', room: [-3.55, 3.654, 2.19], x: -3.691, y: 6.4275, z: [1.499, 3.056] },
+  { name: 'East', room: [-4.69, 3.654, 2.19], x: -3.691, secondX: -5.82, y: 6.4275, z: [1.72, 2.38] },
   { name: 'Main', room: [-5.59, 6.954, 2.71], x: -5.750, y: 9.7275, z: [2.091, 3.505] },
 ] as const;
 
