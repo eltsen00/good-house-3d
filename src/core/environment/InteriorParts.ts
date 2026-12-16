@@ -49,11 +49,15 @@ export function omitParts(mesh: Mesh, undo: Undo, match: (box:Box3)=>boolean) {
     hide(mesh,undo);
   } else {
     const keep:number[]=[];
-    for(let k=0;k<index.count;k+=3) {
+    // A previous replacement may already have hidden a tail of this batch.
+    const {start,count}=source.drawRange;
+    const end=Math.min(index.count,start+count);
+    for(let k=start;k+2<end;k+=3) {
       if(!omit.has(root(index.getX(k)))) keep.push(index.getX(k),index.getX(k+1),index.getX(k+2));
     }
     const copy=source.clone();
     copy.setIndex(keep);
+    copy.setDrawRange(0,Infinity);
     mesh.geometry=copy;
     undo.push(()=>{mesh.geometry=source;copy.dispose();});
   }

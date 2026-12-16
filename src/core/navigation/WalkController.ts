@@ -2,6 +2,7 @@ import { Box3, Euler, Mesh, PerspectiveCamera, Vector3 } from 'three';
 import type { Object3D } from 'three';
 import { Capsule } from 'three/addons/math/Capsule.js';
 import { WALK_DIMENSIONS, WalkCollisionWorld } from './WalkCollisionWorld';
+import { stairAt, treadProgress } from './VillaStairs';
 import { ThirdPersonRig } from './ThirdPersonRig';
 import type { DoorBarrier } from './DoorBarrier';
 
@@ -111,6 +112,8 @@ export class WalkController {
     this.document.addEventListener('focusin', this.onFocusIn);
   }
 
+  private villaStairs=false;
+  private readonly stride=new Vector3();
   private follow?: ThirdPersonRig;
   private originalFov = 45;
   get thirdPerson() { return this.follow; }
@@ -168,6 +171,7 @@ export class WalkController {
     this.assertAlive();
     this.clearModel();
     this.world.setModel(root, this.options.isCollidable);
+    this.villaStairs=!!root.getObjectByName('Stair_Main_Steps');
   }
 
   /** Called once when the villa finishes replacing the stock living-room
@@ -181,6 +185,10 @@ export class WalkController {
       const original = new Box3().setFromObject(stock).expandByScalar(.002);
       const replacement = new Box3().setFromObject(current, true);
       if (original.isEmpty() || replacement.isEmpty()) continue;
+      if(name==='Living_Sofa_Main_1' && root.getObjectByName('Living_Joinery')) {
+        original.expandByPoint(new Vector3(3.035,.516,3.334));
+        original.expandByPoint(new Vector3(5.63,.961,3.646));
+      }
       if (name === 'Living_CoffeeTable') {
         // In this export the old pedestal and books were merged into
         // Living_Joinery, from just above the rug to 6 cm above the top.
@@ -199,6 +207,7 @@ export class WalkController {
     this.assertAlive();
     this.exit();
     this.world.clear();
+    this.villaStairs=false;
     this.hasConfiguredSpawn = false;
   }
 
@@ -275,7 +284,7 @@ export class WalkController {
     }
     // Static friction on the sloped stair colliders. Airborne players must still fall.
     const stopped = horizontal === 0 && longitudinal === 0;
-    if (this.grounded && stopped && (!this.follow || Math.hypot(this.velocity.x,this.velocity.z)<.01)) {
+    if (this.grounded && stopped && (!this.follow || this.stride.lengthSq()<.0001)) {
       this.velocity.set(0, 0, 0);
       if (this.follow) this.syncCamera(delta);
       return;
@@ -284,20 +293,37 @@ export class WalkController {
     this.right.crossVectors(this.forward, UP);
     this.movement.copy(this.forward).multiplyScalar(longitudinal).addScaledVector(this.right, horizontal);
     const running=!!(this.keys & 48);
-    const pace=this.follow ? (running ? 2.68 : 1.36) : this.speed*(running ? 1.45 : 1);
+    const flight=this.stairs();
+    const pace=flight ? flight.run*(running?3.5:2.25) : this.follow ? (running ? 2.68 : 1.36) : this.speed*(running ? 1.45 : 1);
     if (this.movement.lengthSq() > 0) this.movement.normalize().multiplyScalar(pace);
     // Ease into a stride, brake on release and turn over several frames.
     // Keep the existing direct response when the avatar is not visible.
-    const dx=this.movement.x-this.velocity.x, dz=this.movement.z-this.velocity.z;
+    // Contact impulses on the ramp must not cancel next frame's acceleration.
+    const dx=this.movement.x-this.stride.x, dz=this.movement.z-this.stride.z;
     const change=Math.hypot(dx,dz);
     const step=this.follow && change>0 ? Math.min(1,delta*(stopped?21:running?16:10)/change) : 1;
-    this.velocity.x+=dx*step;
-    this.velocity.z+=dz*step;
+    this.stride.x+=dx*step;
+    this.stride.z+=dz*step;
+    this.velocity.x=this.stride.x;
+    this.velocity.z=this.stride.z;
+    // Do not let the last gravity substep reverse the avatar at rest.
+    if(flight && stopped && this.grounded && this.stride.lengthSq()<.0144) {
+      this.stride.setScalar(0);
+      this.velocity.setScalar(0);
+      this.syncCamera(delta);
+      return;
+    }
     const maxVelocity = Math.hypot(Math.max(pace,Math.hypot(this.velocity.x,this.velocity.z)), Math.min(50, Math.abs(this.velocity.y) + this.gravity * delta));
     const steps = Math.max(1, Math.ceil(delta / (1 / 120)), Math.ceil(maxVelocity * delta / (WALK_DIMENSIONS.radius / 4)));
     const dt = delta / steps;
     for (let step = 0; step < steps; step += 1) {
       const flying=this.jumpTime>=WalkController.preparation && this.landing<0;
+      if(flight && !flying) {
+        this.velocity.z=this.stride.z;
+        const t=treadProgress(flight,this.capsule.start.z);
+        if(this.grounded && t>=0 && t<flight.count)
+          this.velocity.y=this.stride.z*flight.dir*flight.rise/flight.run;
+      }
       this.velocity.y = Math.max(-50, this.velocity.y - (flying ? 10.5 : this.gravity) * dt);
       this.movement.copy(this.velocity).multiplyScalar(dt);
       this.capsule.translate(this.movement);
@@ -387,6 +413,7 @@ export class WalkController {
   private syncCamera(dt = 0): void {
     if (this.follow) {
       this.pitch = Math.max(-1.1, Math.min(1.1, this.pitch));
+      this.follow.flight=this.stairs();
       this.follow.jumpPhase=this.jumpPhase;
       return this.follow.update(this.camera, this.capsule, this.yaw, this.pitch, dt);
     }
@@ -456,7 +483,12 @@ export class WalkController {
       try { if (this.canvas.hasPointerCapture?.(pointer)) this.canvas.releasePointerCapture(pointer); } catch { /* Removed/lost pointer. */ }
     }
   }
-  private clearInput(): void { this.jumpTime=this.landing=-1; this.keys = 0; this.velocity.set(0, 0, 0); this.endDrag(); }
+  private stairs() {
+    if(this.villaStairs && this.follow && this.jumpTime<0)
+      return stairAt(this.capsule.start,this.capsule.radius);
+  }
+
+  private clearInput(): void { this.stride.setScalar(0); this.jumpTime=this.landing=-1; this.keys = 0; this.velocity.set(0, 0, 0); this.endDrag(); }
 
   dispose(): void {
     if (this.disposed) return;
@@ -479,5 +511,6 @@ export class WalkController {
       else this.canvas.setAttribute('tabindex', this.originalTabIndex);
     }
     this.world.clear();
+    this.villaStairs=false;
   }
 }

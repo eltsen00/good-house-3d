@@ -1,4 +1,5 @@
-import { BackSide, Box3, CylinderGeometry, Group, MathUtils, Mesh, MeshStandardMaterial, PointLight, ShaderChunk, SkinnedMesh, SphereGeometry, SpotLight, Vector3, Vector4 } from 'three';
+import type { InteriorDetail } from './InteriorDetail';
+import { BackSide, DoubleSide, Box3, CylinderGeometry, Group, MathUtils, Mesh, MeshStandardMaterial, PointLight, ShaderChunk, SkinnedMesh, SphereGeometry, SpotLight, Vector3, Vector4 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Object3D, Scene } from 'three';
 import type { FeatureModule, HouseState } from '../../types/houseState';
@@ -37,6 +38,7 @@ const fixtures = [
 // Reuse InteriorShading's static field and joint uniforms. It predates the
 // curated coffee table and sofa, so ignore its samples in that part of the room.
 const localLighting = /* glsl */ `
+  uniform float drapeOpen[10];
   uniform vec4 tableBounds;
   uniform vec4 sofaBounds;
   uniform float upperPower;
@@ -110,12 +112,24 @@ const indirect = /* glsl */ `
     // of light on walls, doorways or ceilings, and no AO on lamp emission.
     float side = smoothstep(3.2,7.35,abs(p.x));
     float end = smoothstep(2.3,5.9,abs(p.z));
-    float sky = max(side,end) * mix(.42,1.,villaLevels.y);
-    float fill = mix(1.04,.43+.24*sky,day);
+    // Attenuate scattered daylight inside this room only. Sunlight is
+    // occluded by the actual pleated cloth in the directional shadow map.
+    float opening = 1.;
+    if (p.y<3.6) {
+      if (p.z<-.78 && p.x>.24) opening=drapeOpen[1];
+      else if(p.z>-.78 && p.x>2.) opening=drapeOpen[0];
+    } else if (p.z<-.6) {
+      if (p.x< -2.35) opening=p.y<6.9 ? drapeOpen[2] : drapeOpen[5];
+      else if(p.x>0.) opening=p.y<6.9 ? (p.x<3.5 ? drapeOpen[3] : drapeOpen[4]) : drapeOpen[6];
+    } else if (p.y<6.9) opening=p.x<0. ? drapeOpen[7] : drapeOpen[8];
+    else if(p.x<3.2) opening=drapeOpen[9];
+    float transmission = mix(.24,1.,smoothstep(0.,.92,opening));
+    float sky = max(side,end)*transmission;
+    float fill = mix(1.04,.43*transmission+.24*sky,day);
     reflectedLight.indirectDiffuse *= visibility*fill;
     reflectedLight.indirectSpecular *= mix(.42,1.,visibility)*fill;
     reflectedLight.indirectDiffuse += diffuseColor.rgb*(1.-metalnessFactor)*visibility *
-      day*(vec3(.12,.15,.20)*sky + vec3(.11,.085,.065)*max(0.,-n.y));
+      day*(vec3(.12,.15,.20)*sky + vec3(.11,.085,.065)*transmission*max(0.,-n.y));
     // Grazing light from the two cove channels and vertical TV-wall strips.
     if (livingPower>0. && p.y<3.33 && p.x>2.22 && p.x<6.72 && p.z>-.57) {
       vec2 edge = vec2(p.x<4.48 ? 2.51 : 6.458,clamp(p.z,-.307,5.398));
@@ -217,7 +231,11 @@ export class VillaLighting implements FeatureModule {
   private readonly remoteBounds = Array.from({length:6},()=>new Vector4());
   private readonly bathShades = new Map<string,{ source: MeshStandardMaterial; copy: MeshStandardMaterial }>();
   private readonly bedroomShades = new Map<string,{ source: MeshStandardMaterial; copy: MeshStandardMaterial }>();
-  constructor(private readonly devices?: VillaDevices) {}
+  private readonly rails=['living','Curtain_Bedroom_1F_Senior','Curtain_Bedroom_2F_A',
+    'Curtain_Bedroom_2F_B','Curtain_Bedroom_2F_C','Curtain_Bedroom_3F_Master',
+    'Curtain_Bedroom_3F_Guest','Study_Drape','Curtain_Floor_02','Curtain_Floor_03'];
+  private readonly drapeOpen=new Float32Array(10).fill(1);
+  constructor(private readonly devices?: VillaDevices,private readonly interior?:Pick<InteriorDetail,'openness'>) {}
 
   private diningGlass?: MeshStandardMaterial;
 
@@ -453,7 +471,7 @@ export class VillaLighting implements FeatureModule {
     // to leave room for all three window shadows on 16-unit WebGL2 devices.
     const packed = !!mat.metalnessMap && mat.metalnessMap === mat.roughnessMap;
     const key = cache.call(mat) + ':villa-lighting:' + packed;
-    mat.shadowSide = BackSide;
+    mat.shadowSide = mat.userData.blackout ? DoubleSide : BackSide;
     if (mat.name === 'Television Screen') mat.emissiveIntensity = 0;
     if (mat.name === 'Light_LivingRoom_glow') this.livingShade=mat;
     if (mat.name === 'Bodymat' || mat.name === 'Eyesmat') {
@@ -484,6 +502,7 @@ export class VillaLighting implements FeatureModule {
           ShaderChunk.metalnessmap_fragment.replace('metalnessMap,', 'roughnessMap,'));
       }
       if (shader.uniforms.villaDistance) {
+        shader.uniforms.drapeOpen = { value:this.drapeOpen };
         shader.uniforms.tableBounds = { value: this.table };
         shader.uniforms.sofaBounds = { value: this.sofa };
         shader.uniforms.upperPower = this.upperPower;
@@ -578,7 +597,13 @@ export class VillaLighting implements FeatureModule {
     this.livingPower.value=mode!=='home' || !Number.isFinite(previous) ? target :
       previous+MathUtils.clamp(target-previous,-delta*5,delta*5);
     if(this.livingShade) this.livingShade.emissiveIntensity=this.livingPower.value*2.8;
-    const daylight = day * (.28+.72*state.smart.curtainOpenRatio);
+    const lastLiving=this.drapeOpen[0],lastMaster=this.drapeOpen[5];
+    for(let i=0;i<this.rails.length;i++) {
+      const key=this.rails[i]!;
+      this.drapeOpen[i]=this.interior?.openness(key) ??
+        (i===0 ? state.smart.curtainOpenRatio : this.devices?.curtains?.[key] ?? .8);
+    }
+    const daylight = day * (.12+.88*this.drapeOpen[0]!);
     const night = day <= .34 || mode === 'emergency';
     const level = mode === 'home' ? 1-MathUtils.smoothstep(day,.035,.34) : Number(mode === 'emergency');
     this.upperPower.value = level;
@@ -588,7 +613,7 @@ export class VillaLighting implements FeatureModule {
     for (const [room, sky] of this.windows) {
       const opening = openings[room];
       if (room === 'living') {
-        if (daylight > 0 && (sky.intensity === 0 || animate)) sky.shadow.needsUpdate = true;
+        if (daylight > 0 && (sky.intensity === 0 || animate || lastLiving!==this.drapeOpen[0])) sky.shadow.needsUpdate = true;
         sky.intensity = daylight * opening.power;
         continue;
       }
@@ -606,8 +631,8 @@ export class VillaLighting implements FeatureModule {
         sky.shadow.needsUpdate = true;
       }
       const ceilingPower = room === 'kitchen' ? this.roomPower.x : this.roomPower.y;
-      const windowPower = room === 'bedroom' && this.devices
-        ? day*(.28+.72*(this.devices.curtains.Curtain_Bedroom_3F_Master ?? .8)) : daylight;
+      const windowPower = room === 'bedroom' ? day*(.12+.88*this.drapeOpen[5]!) : day*.86;
+      if(!night && room==='bedroom' && lastMaster!==this.drapeOpen[5]) sky.shadow.needsUpdate=true;
       const off = sky.intensity === 0;
       sky.intensity = night ? ceilingPower*lamp.power : windowPower * opening.power * MathUtils.smoothstep(day,.34,.56);
       const near = following && sky.position.distanceToSquared(this.residentCentre) < (sky.distance + 1) ** 2;

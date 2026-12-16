@@ -52,9 +52,10 @@ async function composeFurnishedHouse(viewer: HouseViewer, signal: AbortSignal): 
   const resetGreen = await mountFurnishedHouse(viewer, signal);
   if (viewer.modelRoot?.getObjectByName('Site_Ground')) {
     const devices = useVillaDevices();
-    viewer.registerModule(new InteriorDetail(devices));
+    const interior=new InteriorDetail(devices);
+    viewer.registerModule(interior);
     viewer.registerModule(new Appliances(devices));
-    viewer.registerModule(new VillaLighting(devices));
+    viewer.registerModule(new VillaLighting(devices,interior));
     viewer.registerModule(new VillaLandscape());
     viewer.registerModule(new BathroomMirrors(viewer.camera));
     await viewer.prepareInterior(devices);

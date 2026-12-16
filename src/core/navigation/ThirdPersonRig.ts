@@ -1,3 +1,4 @@
+import type { StairFlight } from './VillaStairs';
 import { MathUtils, Vector3 } from 'three';
 import type { PerspectiveCamera } from 'three';
 import { Capsule } from 'three/addons/math/Capsule.js';
@@ -7,6 +8,7 @@ import { WALK_DIMENSIONS, type WalkCollisionWorld } from './WalkCollisionWorld';
 export class ThirdPersonRig {
   readonly feet = new Vector3();
   readonly eye = new Vector3();
+  flight?: StairFlight;
   heading: number;
   speed = 0;
   jumpPhase: number | undefined;
@@ -25,13 +27,13 @@ export class ThirdPersonRig {
   update(camera: PerspectiveCamera, body: Capsule, yaw: number, pitch: number, dt: number) {
     const dx = body.start.x - this.feet.x, dz = body.start.z - this.feet.z;
     this.speed = dt > 0 ? Math.min(2.7, Math.hypot(dx, dz) / dt) : 0;
-    if (this.speed > .05) this.heading = Math.atan2(dx, dz);
+    if (this.speed > (this.flight ? .13 : .05)) this.heading = Math.atan2(dx, dz);
     this.feet.copy(body.start);
     this.feet.y -= body.radius;
     this.eye.copy(this.feet);
     this.eye.y += WALK_DIMENSIONS.eyeHeight;
     camera.rotation.set(pitch, yaw, 0, 'YXZ');
-    this.shoulder.set(.46, 0, 0).applyQuaternion(camera.quaternion);
+    this.shoulder.set(this.flight ? .16 : .46, 0, 0).applyQuaternion(camera.quaternion);
     this.desired.set(0, 0, 2.65).applyQuaternion(camera.quaternion).add(this.feet);
     this.desired.y += 1.17;
 

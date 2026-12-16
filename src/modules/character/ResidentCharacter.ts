@@ -1,3 +1,5 @@
+import { StairPose } from './StairPose';
+import type { StairFlight } from '../../core/navigation/VillaStairs';
 import * as THREE from 'three';
 import type { CharacterAction, FeatureModule, HouseState } from '../../types/houseState';
 import { daylightAt } from './VillaDaylight';
@@ -35,6 +37,8 @@ export class ResidentCharacter implements FeatureModule {
   private playingAction: THREE.AnimationAction | null = null;
   private saved?: { position: THREE.Vector3; yaw: number; visible: boolean; pickable: unknown };
   private manualHeading = 0;
+  private readonly steps:StairPose;
+  private flight?:StairFlight;
   private manualSpeed = 0;
   private jumpPhase?:number;
   private patrolDistance = 0;
@@ -50,6 +54,7 @@ export class ResidentCharacter implements FeatureModule {
       throw new Error('Missing Character_Resident in the resident model');
     }
 
+    this.steps=new StairPose(this.model);
     this.mixer = new THREE.AnimationMixer(this.model);
     for(const name of ['Run','Jump'] as const){
       const clip=asset.animations.find(a=>a.name===name);
@@ -97,7 +102,7 @@ export class ResidentCharacter implements FeatureModule {
   }
 
   /** Temporarily lend this single resident to navigation, preserving the patrol. */
-  drive(pose: { feet: THREE.Vector3; heading: number; speed: number; visible: boolean; jumpPhase?:number }): void {
+  drive(pose: { feet: THREE.Vector3; heading: number; speed: number; visible: boolean; jumpPhase?:number; flight?:StairFlight }): void {
     const m = this.model;
     if (!this.saved) {
       this.saved = { position: m.position.clone(), yaw: m.rotation.y, visible: m.visible, pickable: m.userData.pickable };
@@ -106,6 +111,7 @@ export class ResidentCharacter implements FeatureModule {
     }
     m.position.copy(pose.feet);
     m.visible = pose.visible;
+    this.flight=pose.flight;
     this.manualHeading = pose.heading;
     this.jumpPhase=pose.jumpPhase;
     this.manualSpeed = pose.speed;
@@ -113,6 +119,8 @@ export class ResidentCharacter implements FeatureModule {
 
   releaseControl(): void {
     if (!this.saved) return;
+    this.steps.restore();
+    this.flight=undefined;
     const m = this.model;
     m.position.copy(this.saved.position);
     m.rotation.y = this.saved.yaw;
@@ -131,11 +139,17 @@ export class ResidentCharacter implements FeatureModule {
     const bounce = THREE.MathUtils.lerp(state.smart.livingLightOn ? .15 : .01, .04, day);
     for (const mat of this.skin) mat.emissiveIntensity = bounce;
     if (this.saved && currentAction !== 'Fall') {
+      this.steps.restore();
+      const flight=this.flight;
       const running=this.manualSpeed>1.75 && this.clips.has('Run');
       const jumping=this.jumpPhase!==undefined && this.clips.has('Jump');
-      this.play(jumping?'Jump':running?'Run':this.manualSpeed>.05?'Walk':'Idle');
+      const walking=flight!==undefined || this.manualSpeed>.05;
+      this.play(jumping?'Jump':running?'Run':walking?'Walk':'Idle');
       const action=this.playingAction!;
-      if(jumping){
+      if(flight){
+        action.setEffectiveTimeScale(0);
+        action.time=this.steps.cycle(flight,this.manualSpeed>.05,deltaSeconds)*action.getClip().duration;
+      }else if(jumping){
         action.setEffectiveTimeScale(0);
         action.time=this.jumpPhase!*action.getClip().duration;
       }else{
@@ -146,6 +160,7 @@ export class ResidentCharacter implements FeatureModule {
       }
       this.face(this.manualHeading, deltaSeconds);
       this.mixer.update(deltaSeconds);
+      if(flight)this.steps.apply(flight);
       return;
     }
     this.releaseControl();

@@ -85,12 +85,12 @@ export function joinery(house: Object3D, parent: Group) {
     }
     beam(graphite,0,3.639,-5.777,14.62,.108,.194);
     // Recessed aluminium heads over the three window openings.
-    for (const [x,y,width] of [[-3.72,6.50,5.77],[3.86,6.62,6.56],[-1.96,9.82,9.68],[4.65,3.11,5.25]] as const) {
+    for (const [x,y,width] of [[-3.72,6.50,5.77],[3.73,6.62,6.30],[-1.96,9.82,9.68],[4.65,3.11,5.25]] as const) {
       beam(graphite,x,y,5.944,width,.050,.143);
       beam(brass,x,y-.014,6.014,width-.035,.012,.01);
     }
-    for (const [x,y] of [[-6.88,5.61],[-.36,5.61],[6.72,5.61],[-6.88,8.91],[-.36,8.91]] as const) {
-      for (const sign of [-1,1]) beam(brass,x,y+sign*.225,6.051,.14,.024,.066);
+    for (const [x,y] of [[-6.96,5.61],[-.36,5.61],[7.02,5.61],[-6.96,8.91],[3.10,8.91]] as const) {
+      for (const sign of [-1,1]) beam(brass,x,y+sign*.225,y>7?6.104:6.084,.14,.024,.066);
     }
   }
   if (house.getObjectByName('Entry_Canopy')) {

@@ -37,17 +37,42 @@ function trim(parts:Parts,mat:Finish,points:Point[],radius=.003,loop=false) {
   parts.add(mat,new TubeGeometry(curve,points.length*2,radius,5,loop));
 }
 
+// Short creases radiate inwards from pressure points. Their centres drift
+// along the fold, and the crest has a shallower trough on just one side.
+// Sample only while building the mesh, never during a render.
+function creases(seed:number,count:number) {
+  const rand=randomSequence(Math.round(seed*10000));
+  const folds=Array.from({length:count},()=>({
+    origin:rand()*1.94-.97, slope:rand()*.94-.47, bend:rand()*.68-.34,
+    width:.045+.067*rand(), length:.18+.45*rand(), strength:.42+.58*rand(),
+    flank:rand()>.5?1:-1,
+  }));
+  return (along:number,inset:number)=>{
+    const t=Math.max(0,inset);
+    let height=0;
+    for(const f of folds) {
+      if(t>=f.length)continue;
+      const a=t/f.length;
+      const u=(along-f.origin-t*(f.slope+t*f.bend))/(f.width*(1-.43*a));
+      if(abs(u)>4)continue;
+      height+=f.strength*(1-a*a)**2*(exp(-u*u)-.48*exp(-((u-1.3*f.flank)**2)*.84));
+    }
+    return Math.tanh(height);
+  };
+}
+
 // Two inflated fabric panels sewn together at the perimeter. Pressure
 // folds taper towards the centre, with a soft indentation on the top edge.
 export function cushion(parts:Parts,mat:Finish,welt:Finish,centre:Point,size:Point,
   lean:number,twist:number,seed:number) {
   const [width,height,depth]=size;
+  const top=creases(seed,10),sideSeam=creases(seed+1,9);
   function shape(u:number,v:number,face:number):Point {
     const x=u*2-1, y=v*2-1;
     const rx=1-x*x, ry=1-y*y;
     const crown=Math.pow(Math.max(0,rx*ry),.38);
     const tuck=exp(-((x+.16*cos(seed))**2)*13)*v**6;
-    const pleat=.11*sin(29*x+5*y+seed)*exp(-4*ry)+.08*sin(24*y+7*x+seed)*exp(-4*rx);
+    const pleat=-.103*top(x*Math.sign(y),1-abs(y))-.085*sideSeam(y*Math.sign(x),1-abs(x));
     const px=x*width*.5*(1-.07*y**8+.016*cos(y*5+seed));
     const py=y*height*.5*(1-.095*x**8)-height*(.078*tuck+.018*sin(6*x+seed)*y**6);
     const pz=depth*(face*crown*(.55+pleat-.12*tuck)+.085*cos(4*x+seed)*y*y);
@@ -67,6 +92,12 @@ export function cushion(parts:Parts,mat:Finish,welt:Finish,centre:Point,size:Poi
 // Local Z runs from the headboard towards the foot. At a mattress edge
 // the duvet turns through a quarter circle before falling under gravity.
 export function duvet(parts:Parts,half:number,ivory:Finish,accent:Finish,hem:Finish,seed:number) {
+  const left=creases(seed,10),right=creases(seed+3,9),foot=creases(seed+2,8);
+  const neck=creases(seed+1,7),throwFold=creases(seed+5,6);
+  const rand=randomSequence(Math.round(7391*seed));
+  const loft=Array.from({length:7},()=>({
+    x:(rand()*2-1)*half,z:rand()*1.4-.7,spread:9+rand()*16,height:rand()*.036-.015,
+  }));
   function overhang(t:number) {
     const a=Math.min(PI/2,Math.max(0,t)/.072);
     return [Math.min(0,t)+.072*sin(a), .072*(1-cos(a))+Math.max(0,t-.072*PI/2)] as const;
@@ -75,16 +106,16 @@ export function duvet(parts:Parts,half:number,ivory:Finish,accent:Finish,hem:Fin
     const e=abs(x)/half;
     const [sx,dx]=overhang(abs(x)-half+.056);
     const [sz,dz]=overhang(z-.755);
-    const stress=sin(7*x-3*z+seed)*.007+.004*sin(16*x+4*z+1.35*cos(4*z));
-    const folds=.012*sin(19*z+2*sin(4*x+seed)+x*6)+.007*sin(37*z-5*x+2*sin(3*z));
-    const edge=Math.min(1,e**4);
-    const tuck=exp(-((z+.44)**2)*55);
-    const ripple=.012*cos(21*x+2*sin(5*z)+seed)+.006*sin(36*x-5*z);
+    const inset=half-abs(x),along=x/half;
+    const folds=(x<0?left:right)(z+.08*dx,inset);
+    const ripple=foot(along-.14*dz,.77-z);
+    let stress=.016*neck(along,abs(z+.45));
+    for(const b of loft) stress+=b.height*exp(-b.spread*((x-b.x)**2+.67*(z-b.z)**2));
     const drop=dx+dz-.56*Math.min(dx,dz);
-    const height=.666+stress+edge*folds+ripple*(.93*tuck+.69*Math.max(0,z))+.014*(1-Math.min(e,1)**2);
-    const side=half-.056+sx+(dx*.118+.003*edge)*sin(14*z+seed+.6*sin(17*z));
+    const height=.666+stress+.024*folds+.019*ripple+.014*(1-Math.min(e,1)**2);
+    const side=half-.056+sx+(dx*.156+.006)*folds;
     return [Math.sign(x)*(side+Math.min(dx*17,1)*top),
-      height-drop+top*(1-Math.min(1,dx*8)),sz+.755+dz*(.071*sin(13*x+seed)+.044*sin(26*x+4*z))];
+      height-drop+top*(1-Math.min(1,dx*8)),sz+.755+dz*.14*ripple];
   }
   const body=(u:number,v:number)=>sheet((u*2-1)*(half+.156),-.825+v*1.865,0);
   parts.surface(ivory,104,86,body,2*half+.34,1.87,true);
@@ -97,9 +128,8 @@ export function duvet(parts:Parts,half:number,ivory:Finish,accent:Finish,hem:Fin
   const throwAt=(u:number,v:number)=>{
     const x=(u*2-1)*(half+.298);
     const z=.003+.658*v+.031*sin(x*3+seed)+.009*sin(x*10+v);
-    const pt=sheet(x,z,.021+.005*cos(21*x+sin(z*17))+.005*sin(30*z+x*4));
-    pt[1]+=.004*sin(x*18+v*4)+.002*cos(x*26+sin(v*9));
-    return pt;
+    const fold=throwFold(x/half,.66*v)+.65*throwFold(-x/half,.66*(1-v));
+    return sheet(x,z,.019+.015*fold);
   };
   // Share exact boundary samples between narrow woven stripes and throw.
   const stops=[0,.044,.059,.088,.13,.87,.912,.941,.956,1];
@@ -201,6 +231,12 @@ export function softFurnishings(house:Object3D,group:Group,undo:Undo) {
 
   const sofa=house.getObjectByName('Living_Sofa_Main_1_Curated');
   if(sofa) {
+    // The two original cushions were baked into the joinery, outside the old sofa.
+    for(const mesh of house.getObjectByName('Living_Joinery')?.children??[]) {
+      if(mesh instanceof Mesh && mesh.name==='Cube4226_9')
+        omitParts(mesh,undo,({min,max})=>min.z>3.32 && max.z<3.66 && min.x>3 && max.x<5.65 &&
+          min.y>.51 && max.y<.97 && max.x-min.x>.49);
+    }
     sofa.traverseVisible(node=>{
       if (!(node instanceof Mesh) || !(node.material instanceof MeshPhysicalMaterial) ||
           !/fabric/i.test(node.material.name)) return;

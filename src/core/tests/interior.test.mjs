@@ -10,6 +10,8 @@ const server = await createServer({
   server: { middlewareMode: true, watch: null, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true },
 });
 after(() => server.close());
+const { stairAt,treadProgress }=await server.ssrLoadModule('/src/core/navigation/VillaStairs.ts');
+const { treadTarget }=await server.ssrLoadModule('/src/modules/character/StairPose.ts');
 const { omitParts } = await server.ssrLoadModule('/src/core/environment/InteriorParts.ts');
 const { recess } = await server.ssrLoadModule('/src/core/environment/KitchenDetail.ts');
 const { LightingTime } = await server.ssrLoadModule('/src/core/environment/LightingTime.ts');
@@ -26,6 +28,42 @@ test('Removing one object in a shared GLB mesh preserves adjacent objects across
   assert.equal(original.index.count, 72);
   undo.pop()();
   assert.equal(mesh.geometry, original);
+});
+
+test('Removing baked cushions does not resurrect a previously hidden coffee table', () => {
+  const original=mergeGeometries([0,2,4,6].map(x=>new BoxGeometry().translate(x,0,0)));
+  original.setDrawRange(36,72);
+  const mesh=new Mesh(original), undo=[];
+  assert.equal(omitParts(mesh,undo,b=>b.min.x>3 && b.max.x<5),1);
+  assert.equal(mesh.geometry.index.count,36);
+  assert.equal(mesh.geometry.drawRange.start,0);
+  const ids=mesh.geometry.index.array;
+  assert.ok(ids.every(i=>mesh.geometry.attributes.position.getX(i)<3 && mesh.geometry.attributes.position.getX(i)>1));
+  undo.pop()();
+  assert.deepEqual(mesh.geometry.drawRange,{start:36,count:72});
+});
+
+test('All six villa flights plant alternating feet at the measured tread heights',()=>{
+  const pos=new Vector3();
+  for(const [floor,landing,top,n] of [[.054,1.854,3.654,10],[3.654,5.304,6.954,9],[6.954,8.577,10.2,9]]){
+    for(const [x,z,dir,base,end] of [[-1.764,-1.1,-1,floor,landing],[-.636,-3.773,1,landing,top]]){
+      const f=stairAt(pos.set(x,base+.25,z),.25);
+      assert.equal(f.count,n);
+      for(let i=0;i<n;i++){
+        const centre=z+dir*(i+.5)*2.673/n;
+        const t=treadProgress(f,centre)-.5;
+        for(const facing of [-1,1])for(const delta of [-.48,0,.48]){
+          treadTarget(f,t+delta,i%2,facing,pos);
+          assert.ok(Math.abs(pos.z+facing*.066-centre)<1e-6);
+          assert.ok(Math.abs(pos.y-.116-base-(i+1)*(end-base)/n)<1e-6);
+        }
+        treadTarget(f,t,1-i%2,dir,pos);
+        assert.ok(pos.y-.116>base+(i+1)*(end-base)/n);
+      }
+    }
+  }
+  assert.equal(stairAt(pos.set(0,.304,-1.1),.25),undefined);
+  assert.equal(stairAt(pos.set(-1.764,.304,-3.773),.25),undefined);
 });
 
 test('Counter cutout lets rays through the sink while preserving the worktop', () => {

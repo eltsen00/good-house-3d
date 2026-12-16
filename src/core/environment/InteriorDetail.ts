@@ -23,6 +23,10 @@ export class InteriorDetail implements FeatureModule {
   connectReading?: ReturnType<typeof readingEntrance>;
   connectTV?: ReturnType<typeof accents>;
   sharedBath?: ReturnType<typeof familyBath>;
+  openness(key:string) {
+    return (key==='living' ? this.curtains : this.drapes?.get(key))?.openness;
+  }
+
   private curtains?: LivingCurtains;
   private drapes?: Map<string,LivingCurtains>;
   constructor(private readonly devices?: VillaDevices) {}

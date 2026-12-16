@@ -1,6 +1,6 @@
 import {
   BoxGeometry, Color, CanvasTexture, Fog, Group, InstancedMesh, MathUtils, Mesh,
-  MeshBasicMaterial, MeshStandardMaterial, Object3D, PlaneGeometry, Scene,
+  MeshBasicMaterial, MeshStandardMaterial, Object3D, PlaneGeometry, Scene, Vector3,
 } from 'three';
 import { woodland } from './Woodland';
 import { detailSurfaces } from './SurfaceDetail';
@@ -24,6 +24,37 @@ export class VillaLandscape implements FeatureModule {
   private readonly diffusers = new Map<MeshStandardMaterial,number>();
   private hour = NaN;
 
+  // Fixtures for each storey share a pair of batches (housing and glass).
+  // Translate complete fittings in world space onto the solid balcony piers.
+  private alignBalconyLights(root:Object3D) {
+    root.updateWorldMatrix(true,true);
+    const pt=new Vector3();
+    for(const name of ['Sconces_Floor_02','Sconces_Floor_03','Window_FamilyRoom_Frame','Window_FamilyRoom_Glass']) {
+      root.getObjectByName(name)?.traverse(node=>{
+        if(!(node instanceof Mesh)) return;
+        const source=node.geometry, copy=source.clone(), pos=copy.getAttribute('position');
+        const inverse=node.matrixWorld.clone().invert();
+        for(let i=0;i<pos.count;i++){
+          pt.fromBufferAttribute(pos,i).applyMatrix4(node.matrixWorld);
+          if(name.startsWith('Window_')) {
+            if(pt.x<7.05)continue;
+            pt.x-=.26;
+          } else {
+            const upper=name.endsWith('03');
+            pt.x+=pt.x < -5 ? -.08 : upper ? 3.46 : pt.x>5 ? .30 : 0;
+            pt.z+=upper ? .053 : .033;
+          }
+          pt.applyMatrix4(inverse);
+          pos.setXYZ(i,pt.x,pt.y,pt.z);
+        }
+        copy.computeBoundingBox();
+        copy.computeBoundingSphere();
+        node.geometry=copy;
+        this.restore.push(()=>{node.geometry=source;copy.dispose();});
+      });
+    }
+  }
+
   init(scene: Scene, root: Object3D): void {
     const oldFog = scene.fog;
     scene.fog = this.mist;
@@ -33,6 +64,7 @@ export class VillaLandscape implements FeatureModule {
     this.root.add(this.sky.mesh, this.trees.root);
     this.groundShadows();
     this.exteriorLighting(root);
+    this.alignBalconyLights(root);
     this.restore.push(detailSurfaces(root));
     this.restore.push(joinery(root,this.root));
     this.restore.push(drivewayCar(root,this.root));
@@ -150,8 +182,8 @@ export class VillaLandscape implements FeatureModule {
             vec3 wp = cameraPosition - vViewPosition * mat3(viewMatrix);
             float wash = 0.;
             if (wp.z > 5.84 && wp.z < 8.65 && wp.y > 3.4) {
-              float dx = min(abs(wp.x+6.88),abs(wp.x+.36));
-              if (wp.y < 6.85) dx = min(dx,abs(wp.x-6.72));
+              float dx = min(abs(wp.x+6.96),wp.y < 6.85 ?
+                min(abs(wp.x+.36),abs(wp.x-7.02)) : abs(wp.x-3.10));
               float dy = abs(wp.y-(wp.y < 6.85 ? 5.615 : 8.905));
               float cone = dx/(.135+.49*dy);
               wash = exp(-cone*cone-1.55*dy-2.1*abs(wp.z-5.93))*1.4;

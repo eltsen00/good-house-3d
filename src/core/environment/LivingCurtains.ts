@@ -8,6 +8,7 @@ const rows = 10;
 // The GLB batches both stacks into one static mesh. Keep its track and
 // textile material, replacing just the cloth with two gathered panels.
 export class LivingCurtains {
+  get openness() { return this.ratio; }
   private ratio = DEFAULT_CURTAIN_OPEN_RATIO;
   private readonly sheets: Mesh<PlaneGeometry, MeshStandardMaterial>[] = [];
 
@@ -17,10 +18,12 @@ export class LivingCurtains {
     );
     if (!(cloth instanceof Mesh) || (!source && !cloth.visible)) return;
     const fabric = (cloth.material as MeshStandardMaterial).clone();
-    fabric.side = DoubleSide;
+    fabric.side = fabric.shadowSide = DoubleSide;
+    fabric.userData.blackout = true;
     if (!source) cloth.visible = false;
     for (let i = 0; i < 2; i++) {
       const sheet = new Mesh(new PlaneGeometry(1, 1, columns, rows), fabric);
+      sheet.castShadow=sheet.receiveShadow=true;
       sheet.name = source ? '' : 'Core_LivingCurtain';
       this.sheets.push(sheet);
       parent.add(sheet);
@@ -103,7 +106,7 @@ export function roomDrapes(root: Object3D, parent: Group, undo: (()=>void)[]) {
     };
     if (node.name === 'Curtain_Floor_02') {
       fit('Study_Drape',-3.76,5.92);
-      fit(node.name,3.86,6.72);
+      fit(node.name,3.73,6.46);
     } else fit(node.name,centre.x,Math.max(size.x,size.z));
     node.visible = false;
     undo.push(()=>{node.visible=true;});
