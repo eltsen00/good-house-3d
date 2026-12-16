@@ -100,7 +100,7 @@ test('villa fixture and window shadows respect daylight, manual control, relocat
   base.dispose();
 });
 
-test('three vanities share one front-facing mirror, hidden outside the bathrooms and removed on teardown', () => {
+test('three vanities share one front-facing mirror including views through the bathroom doors', () => {
   const root = new Object3D(), scene = new Scene(), camera = new PerspectiveCamera();
   for (const name of ['Senior','East','Main']) {
     const vanity = new Object3D();
@@ -111,7 +111,8 @@ test('three vanities share one front-facing mirror, hidden outside the bathrooms
   mirrors.init(scene,root);
   const mirror = scene.getObjectByName('Core_VanityMirror');
   assert.equal(scene.children.length,1);
-  for (const [x,y,z,expected] of [[1.7,1.6,-3.4,.3655],[-6.4,5.2,1.3,-2.5415],
+  for (const [x,y,z,expected] of [[1.52,1.65,-2.119,.3655],[2.83,1.65,-1.92,.3655],[-4.05,5.2,-.35,-2.5415],[-5.3,8.51,.63,-4.3925],
+    [1.7,1.6,-3.4,.3655],[-6.4,5.2,1.3,-2.5415],
     [-4.18,5.2,1.6,-2.5415],[-6.25,8.52,2.1,-4.3925]]) {
     camera.position.set(x,y,z);
     mirrors.update();

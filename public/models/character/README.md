@@ -2,9 +2,9 @@
 
 ## 当前别墅住户 · 小林
 
-页面使用本地的 `lin.glb`。以原版 Remy 住户的身体和 67 骨骨架为基础，调整脸型、五官、肤色和衣色，重建黑发与细框眼镜。保留原版 `resident.glb`，方便组内对照。
+页面使用本地的 `lin.glb`。以原版 Remy 住户的身体和 67 骨骨架为基础，调整脸型、五官、肤色和衣色，调整细框眼镜。新版短发采用 [MakeHuman 系统资产](https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html) 的 short02，使用 [CharacterCreator 导出的网格和纹理](https://github.com/kblood/CharacterCreator/blob/master/output/hair_short02.glb)，按头型重新适配并绑定头骨。保留原版 `resident.glb`，方便组内对照。
 
-沿用待机、行走、挥手和跌倒。行走修正左前臂、手部摆动和首尾衔接。另从 [Mixamo 动作归档](https://github.com/MisterYI/deevid-mixamo-assets/tree/main/anim) 选取 [Jogging](https://github.com/MisterYI/deevid-mixamo-assets/blob/main/anim/Jogging.glb) 和 [Jump](https://github.com/MisterYI/deevid-mixamo-assets/blob/main/anim/Jump.glb)，按骨骼重定向，去除水平位移并按鞋底高度校准。两个动作以 `Run`、`Jump` 嵌入模型，页面无需联网下载。来源与使用说明见下方。
+沿用待机、行走、挥手和跌倒。新版步行改用 [Mixamo Walk](https://github.com/MisterYI/deevid-mixamo-assets/blob/main/anim/Walk.glb)，逐帧校准支撑脚、脊柱、手腕和手指，完整双步约 1.512 米。另从 [Mixamo 动作归档](https://github.com/MisterYI/deevid-mixamo-assets/tree/main/anim) 选取 [Jogging](https://github.com/MisterYI/deevid-mixamo-assets/blob/main/anim/Jogging.glb) 和 [Jump](https://github.com/MisterYI/deevid-mixamo-assets/blob/main/anim/Jump.glb)，按骨骼重定向，去除水平位移并按鞋底高度校准。两个动作以 `Run`、`Jump` 嵌入模型，页面无需联网下载。来源与使用说明见下方。
 
 进入漫游后按 V 切换到第三人称。WASD 行走，按住 Shift 跑步，空格跳跃。地面动作按实际移动速度播放，跳跃动作跟随碰撞控制器的起跳、腾空和落地进度。两个新增动作只用于手动漫游，安全联动与自动巡游仍使用原来的四种状态。
 
@@ -23,4 +23,4 @@
 
 1. 正式页面由 `src/main.ts` 挂载 `HouseScene`。它创建 `HouseViewer`，从 Pinia 读取状态，并将选中对象和帧率回写同一个 Store。
 2. `HouseScene` 调用 `src/modules/character/FurnishedHouseScene.ts` 中的 `mountFurnishedHouse(viewer, signal)`，加载别墅与住户，配置视角和漫游出生点，注册室内光影、性能调节、人物动画与绿色效果。装配函数订阅 Pinia 的 `resetGreen` 和 `resetAll`，场景停止时通过 `signal` 解除订阅。
-3. 模块读取 `state.character.currentAction` 和 `state.character.patrolEnabled`。`Walk` 配合 `patrolEnabled` 沿一层客厅地毯旁的木地板以约 0.94 m/s 行走，两端沿半径 0.32 m 的圆弧连续折返。`Wave` 朝客厅预设视点挥手一次后恢复 `Idle`。安全面板通过公共状态触发 `Fall`，住户根据所在位置朝通道较长的一端倒下并保持最终姿势。C 的 `resetAll` 执行后调用 `viewer.reset()`，同步恢复视角、人物位置和动作。
+3. 模块读取 `state.character.currentAction` 和 `state.character.patrolEnabled`。`Walk` 配合 `patrolEnabled` 沿一层客厅地毯旁的木地板以约 1.19 m/s 行走，两端沿半径 0.32 m 的圆弧连续折返。`Wave` 朝客厅预设视点挥手一次后恢复 `Idle`。安全面板通过公共状态触发 `Fall`，住户根据所在位置朝通道较长的一端倒下并保持最终姿势。C 的 `resetAll` 执行后调用 `viewer.reset()`，同步恢复视角、人物位置和动作。

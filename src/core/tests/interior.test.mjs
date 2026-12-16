@@ -135,3 +135,47 @@ test('bathroom pull feet reach the leaf, travel with it and restore the GLB trim
   assert.equal(trim.visible,true);assert.equal(group.children.length,1);
   for(const o of [slab,trim]){o.geometry.dispose();o.material.dispose();}
 });
+
+test('senior bedroom drops the secondary slider and widens both the opening and the main leaf',async()=>{
+  const { seniorEntrance, seniorSlide }=await server.ssrLoadModule('/src/core/environment/SeniorEntrance.ts');
+  const root=new Group(),undo=[],zones=[];
+  const part=(name,x,width)=>{
+    const node=new Mesh(new BoxGeometry(width,2.28,.044));
+    node.name=name;node.position.set(x,1.2,-.852);root.add(node);
+    return node;
+  };
+  const trim=part('Bedroom_1F_Senior_Suite',1.445,.062);
+  const door=part('Door_Bedroom_1F_Senior',1.958,.96);
+  const divider=part('Vestibule_Senior',2.05,.1);
+  const inner=part('Door_Senior_Suite',2.13,.044);
+  const original=door.geometry;
+  root.updateMatrixWorld();
+  seniorEntrance(root,{replaceRoom(from,to){zones.push({from,to});}},undo);
+  assert.equal(divider.visible || inner.visible,false);
+  const [left,right]=zones[1].to;
+  assert.ok(Math.abs(right.min.x-left.max.x-1.168)<.001);
+  const bounds=door.geometry.boundingBox;
+  assert.ok(bounds.min.x+door.position.x+seniorSlide<=left.max.x+.01);
+  assert.ok(bounds.max.x+door.position.x+seniorSlide>=right.min.x-.01);
+  assert.ok(Math.abs(trim.geometry.boundingBox.min.x+trim.position.x-right.min.x)<.001);
+  for(const f of undo.reverse())f();
+  assert.equal(inner.visible && divider.visible,true);
+  assert.equal(door.geometry,original);
+  for(const node of root.children){node.geometry.dispose();node.material.dispose();}
+});
+
+test('balcony seating leaves the sliding door and the railing aisle clear',async()=>{
+  const { balconyFurniture }=await server.ssrLoadModule('/src/core/environment/OutdoorSeats.ts');
+  const { palette }=await server.ssrLoadModule('/src/core/environment/Trim.ts');
+  const root=new Group(),parent=new Group(),undo=[];
+  const floor=new Group();
+  floor.name='Balcony_2F_East_Floor';root.add(floor);
+  const connect=balconyFurniture(root,parent,palette(undo));
+  let boxes;
+  connect({replaceRoom(_,b){boxes=b;}});
+  assert.equal(boxes.length,3);
+  assert.ok(boxes.every(b=>b.min.x>3.7+.25 && b.max.z<8.55-.7));
+  assert.ok(boxes.every(b=>Math.abs(b.min.y-3.77)<.001));
+  parent.traverse(o=>{if(o.isMesh)o.geometry.dispose();});
+  for(const f of undo.reverse())f();
+});

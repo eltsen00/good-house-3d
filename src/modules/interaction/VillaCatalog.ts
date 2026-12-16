@@ -99,7 +99,6 @@ for (const [key, label, base] of [
   const [x,z,right,back] = wardrobes[key]!;
   bed('Wardrobe_' + key, '衣柜', undefined, [x,base+.05,z,right,base+2.53,back]);
 }
-room('一楼 · 老人房')('Door_Senior_Suite', '套间门','door');
 for (const [id, label] of [['Senior','一楼 · 卫生间'], ['East','二楼 · 家庭浴室'], ['Main','三楼 · 卫生间']] as const) {
   const bath = room(label);
   bath('Door_Bath_' + id, '卫生间门','door');

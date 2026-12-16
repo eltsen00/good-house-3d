@@ -385,6 +385,7 @@ export class HouseViewer {
       interior?.sharedBath?.connect(this.walker);
       interior?.connectTV?.(this.walker);
       interior?.connectReading?.(this.walker);
+      interior?.connectBalcony?.(this.walker);
     }
     this.picker.useVilla();
     // Keep existing texture bindings. Sharpen oblique views of floors,

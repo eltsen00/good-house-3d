@@ -274,7 +274,8 @@ export class WalkController {
       }else this.jumpTime=-1;
     }
     // Static friction on the sloped stair colliders. Airborne players must still fall.
-    if (this.grounded && horizontal === 0 && longitudinal === 0) {
+    const stopped = horizontal === 0 && longitudinal === 0;
+    if (this.grounded && stopped && (!this.follow || Math.hypot(this.velocity.x,this.velocity.z)<.01)) {
       this.velocity.set(0, 0, 0);
       if (this.follow) this.syncCamera(delta);
       return;
@@ -285,9 +286,14 @@ export class WalkController {
     const running=!!(this.keys & 48);
     const pace=this.follow ? (running ? 2.68 : 1.36) : this.speed*(running ? 1.45 : 1);
     if (this.movement.lengthSq() > 0) this.movement.normalize().multiplyScalar(pace);
-    this.velocity.x = this.movement.x;
-    this.velocity.z = this.movement.z;
-    const maxVelocity = Math.hypot(pace, Math.min(50, Math.abs(this.velocity.y) + this.gravity * delta));
+    // Ease into a stride, brake on release and turn over several frames.
+    // Keep the existing direct response when the avatar is not visible.
+    const dx=this.movement.x-this.velocity.x, dz=this.movement.z-this.velocity.z;
+    const change=Math.hypot(dx,dz);
+    const step=this.follow && change>0 ? Math.min(1,delta*(stopped?21:running?16:10)/change) : 1;
+    this.velocity.x+=dx*step;
+    this.velocity.z+=dz*step;
+    const maxVelocity = Math.hypot(Math.max(pace,Math.hypot(this.velocity.x,this.velocity.z)), Math.min(50, Math.abs(this.velocity.y) + this.gravity * delta));
     const steps = Math.max(1, Math.ceil(delta / (1 / 120)), Math.ceil(maxVelocity * delta / (WALK_DIMENSIONS.radius / 4)));
     const dt = delta / steps;
     for (let step = 0; step < steps; step += 1) {

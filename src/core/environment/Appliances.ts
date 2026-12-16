@@ -6,6 +6,7 @@ import type { Object3D, Scene } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { FeatureModule, HouseState } from '../../types/houseState';
 import type { VillaDevices } from '../../modules/interaction/VillaDevices';
+import { Trim } from './Trim';
 import { waterFinish } from './WaterFinish';
 import { screenFront,tvX } from './MediaWall';
 
@@ -13,6 +14,8 @@ export class Appliances implements FeatureModule {
   readonly id = 'villa-appliances';
   private readonly root = new Group();
   private readonly flap = new Group();
+  private static readonly segments=[63,6,91,79,102,109,125,7,127,111];
+  private readonly digits:Mesh[][]=[];
   private readonly water = new Group();
   private readonly screens: Mesh[] = [];
   private readonly ripples: Mesh<RingGeometry, MeshBasicMaterial>[] = [];
@@ -48,7 +51,7 @@ export class Appliances implements FeatureModule {
     }
     const unit=new Group();
     unit.name='Core_LivingAC';
-    unit.position.set(4.34,2.66,-.49);
+    unit.position.set(4.34,2.66,-.666);
     this.root.add(unit);
     const ivory=new MeshStandardMaterial({color:0xf5f3ec,roughness:.39});
     const dark=new MeshStandardMaterial({color:0x243137,roughness:.56});
@@ -61,7 +64,27 @@ export class Appliances implements FeatureModule {
     box(unit,ivory,1.24,.329,.248,0,0,.118,.047);
     box(unit,dark,1.146,.079,.04,0,-.101,.223,.016);
     box(unit,ivory,1.223,.222,.051,0,.045,.222,.023);
-    box(unit,this.lamp,.054,.008,.004,.472,.006,.249,.002);
+    const face=new Trim('AC_Trim',unit);
+    const trim=new MeshStandardMaterial({color:0xadaca5,metalness:.44,roughness:.32});
+    face.strip(trim,0,0,-.01,1.02,.213,.023);
+    face.strip(trim,0,-.054,.248,1.179,.004,.002);
+    face.strip(trim,0,.057,.249,.081,.009,.003);
+    face.box(dark,[.466,.042,.248],[.153,.082,.006],.008);
+    for(let i=-3;i<=3;i++)face.strip(dark,0,.165,.107+i*.016,1.044,.002,.007);
+    for(const side of [-1,1])for(let i=0;i<6;i++)
+      face.strip(trim,side*.62,.006+.013*i,.11,.002,.005,.105);
+    face.finish();
+    box(unit,this.lamp,.023,.004,.004,.473,-.022,.249,.002);
+    for(const x of [.433,.471]){
+      const digit:Mesh[]=[];
+      for(const [dx,dy] of [[0,1], [1,.5],[1,-.5],[0,-1],[-1,-.5],[-1,.5],[0,0]] as const){
+        const bar=new Mesh(new RoundedBoxGeometry(dx?.003:.022,dx?.021:.003,.001,1,.00045),this.lamp);
+        bar.position.set(x+.012*dx,.041+dy*.024,.252);
+        unit.add(bar);digit.push(bar);
+      }
+      this.digits.push(digit);
+    }
+    box(unit,this.lamp,.008,.008,.002,.507,.062,.252,.001);
     this.flap.position.set(0,-.064,.248);
     box(this.flap,ivory,1.14,.079,.013,0,-.039,0,.006);
     unit.add(this.flap);
@@ -126,6 +149,12 @@ export class Appliances implements FeatureModule {
     }
     const active=state.smart.acRunning;
     this.lamp.color.setHex(active ? 0x60ffca : 0x33424c);
+    const temp=MathUtils.clamp(Math.round(state.comfort.indoorTemp),0,99);
+    for(let i=0;i<this.digits.length;i++){
+      const mask=Appliances.segments[i===0?Math.floor(temp/10):temp%10]!;
+      const digit=this.digits[i]!;
+      for(let j=0;j<7;j++)digit[j]!.visible=active && !!(mask & (1<<j));
+    }
     this.open=MathUtils.clamp(this.open+(active?1:-1)*dt*2,0,1);
     this.flap.rotation.x=-this.open*(1.09+.18*Math.sin(this.elapsed*1.25));
     this.water.visible=!!this.devices.running.Tap;
@@ -150,6 +179,6 @@ export class Appliances implements FeatureModule {
     for(const m of materials)m.dispose();
     this.texture.dispose();
     this.root.clear();
-    this.screens.length=this.ripples.length=0;
+    this.digits.length=this.screens.length=this.ripples.length=0;
   }
 }

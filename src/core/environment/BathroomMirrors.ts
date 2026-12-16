@@ -56,11 +56,21 @@ export class BathroomMirrors implements FeatureModule {
     this.mirror.visible = false;
     for (const { name, centre, facing } of this.available) {
       const forward = (eye.x-centre.x)*facing;
-      // Only draw from inside this bathroom, never from behind the wall
-      // or from the neighbouring vanity on the same floor.
-      if (forward < .025 || forward > (name === 'East' ? 4.42 : 2.38) || Math.abs(eye.y-centre.y) > 1.56) continue;
+      if (forward < .025 || Math.abs(eye.y-centre.y) > 1.56) continue;
       const along = (centre.z-eye.z)*facing;
-      if (along < (name === 'East' ? -.53 : -.75) || along > 2.46) continue;
+      if (along > 2.46) continue;
+      // A sliver of the glass is already visible from the approach.
+      // Project the near and far rims through the door, with clearance
+      // for the jamb depth. The reflector is still frustum culled.
+      const senior=name==='Senior', east=name==='East';
+      const reveal=senior ? .62 : .68;
+      if (along < -reveal) {
+        const outside=-along-reveal;
+        const near=forward*(reveal-.368)/(outside+reveal-.368);
+        const far=forward*(reveal+.368)/(outside+reveal+.368);
+        if (far < (senior ? .42 : .01) || near > (senior ? 1.74 : east ? 3.6 : 1.72)) continue;
+        if (outside > (senior ? 1.86 : 2.5)) continue;
+      } else if (forward > (east ? 4.42 : 2.38)) continue;
       this.mirror.position.copy(centre);
       this.mirror.userData.vanity = name;
       this.mirror.rotation.y = facing * Math.PI/2;

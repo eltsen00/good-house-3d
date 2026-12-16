@@ -1,4 +1,5 @@
 import { Box3, Group, Mesh, Vector3 } from 'three';
+import { seniorEntrance, seniorSlide } from './SeniorEntrance';
 import { fitHardware } from './DoorHardware';
 import { omitParts, Parts } from './InteriorParts';
 import type { Object3D, Scene, Ray, MeshStandardMaterial, BufferGeometry } from 'three';
@@ -11,10 +12,10 @@ import type { VillaDevices } from '../../modules/interaction/VillaDevices';
 // The export parks the sliding leaves beside the jambs. Each value is the
 // measured translation from the stock (open) position to the closed stop.
 const slides: Record<string, number> = {
-  Door_Bedroom_1F_Senior: -1.028, Door_Bedroom_2F_A: 1.026, Door_Bedroom_2F_B: -1.028,
+  Door_Bedroom_1F_Senior: seniorSlide, Door_Bedroom_2F_A: 1.026, Door_Bedroom_2F_B: -1.028,
   Door_Bedroom_2F_C: 1.026, Door_Bedroom_3F_Master: 1.026, Door_Bedroom_3F_Guest: -1.028,
   Door_Bath_East: -.946, Door_Bath_Main: -.946, Door_Bath_Senior: .788,
-  Door_Garage_Internal: 1.035, Door_Senior_Suite: 1.07,
+  Door_Garage_Internal: 1.035,
   Door_Balcony_FamilyRoom: -1.294, Door_Balcony_Bedroom_2F_West: 1.037,
   Door_Balcony_MasterSuite: 1.294, Door_SkyLounge: -1.214,
 };
@@ -176,6 +177,7 @@ export class VillaDoors implements FeatureModule {
 
   init(_scene: Scene, root: Object3D) {
     root.updateWorldMatrix(true,true);
+    seniorEntrance(root,this.walker,this.undo);
     for (const key of [hinge,shutter,...Object.keys(slides)]) {
       const frame = root.getObjectByName(key);
       if(!frame) continue;

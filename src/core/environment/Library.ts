@@ -152,4 +152,13 @@ export function library(root:Object3D,parent:Group,undo:Undo){
     book(flat,3,x+.126,y+.038,z-.007,.034,.244,.185,Math.PI/2);
   }
   flat.finish();
+  if(root.getObjectByName('Loggia_Lounge')){
+    remove('Loggia_Lounge',[5.44,7.376,2.06],[5.86,7.5,2.40]);
+    const stack=new Parts('TerraceBooks',parent);
+    stack.group.position.set(5.665,7.377,2.23);
+    stack.group.rotation.y=.154;
+    book(stack,2,.167,0,.123,.039,.334,.246,Math.PI/2);
+    book(stack,6,.145,.039,.109,.031,.292,.212,Math.PI/2);
+    stack.finish();
+  }
 }

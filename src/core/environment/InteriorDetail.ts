@@ -11,6 +11,7 @@ import { familyBath } from './FamilyBath';
 import { studyStation } from './StudyStation';
 import { readingEntrance } from './ReadingEntrance';
 import { library } from './Library';
+import { roomFinishes } from './RoomFinishes';
 import { accents } from './RoomAccents';
 
 export class InteriorDetail implements FeatureModule {
@@ -18,6 +19,7 @@ export class InteriorDetail implements FeatureModule {
   private readonly group=new Group();
   private readonly undo:(()=>void)[]=[];
   fitout?: KitchenFitout;
+  connectBalcony?: ReturnType<typeof roomFinishes>;
   connectReading?: ReturnType<typeof readingEntrance>;
   connectTV?: ReturnType<typeof accents>;
   sharedBath?: ReturnType<typeof familyBath>;
@@ -35,6 +37,7 @@ export class InteriorDetail implements FeatureModule {
     if(this.devices && root.getObjectByName('Kitchen_Millwork')) {
       this.fitout=new KitchenFitout(this.group,this.devices,root,this.undo);
     }
+    this.connectBalcony=roomFinishes(root,this.group,this.undo);
     this.connectTV=accents(root,this.group,this.undo);
     this.connectReading=readingEntrance(root,this.group,this.undo);
     const reading=new Group();
@@ -64,6 +67,7 @@ export class InteriorDetail implements FeatureModule {
   dispose() {
     this.fitout=undefined;
     this.sharedBath=undefined;
+    this.connectBalcony=undefined;
     this.connectTV=undefined;
     this.connectReading=undefined;
     this.curtains = undefined;

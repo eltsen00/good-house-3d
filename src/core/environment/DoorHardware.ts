@@ -7,12 +7,12 @@ import type { Undo } from './InteriorParts';
 // stay outside the static obstacle bounds and follow both slides and swings.
 export function fitHardware(root:Object3D, group:Group, key:string, panel:Object3D, shift:number, undo:Undo){
   const balcony=key.startsWith('Door_Balcony_'), entry=key==='Entry_Door';
-  const suite=key==='Door_Senior_Suite', garage=key==='Door_Garage_Internal';
+  const garage=key==='Door_Garage_Internal';
   const trim=entry?root.getObjectByName('Entry_Detail'):
-    (suite?root.getObjectByName('Vestibule_Senior'):panel)?.children.find(o=>o instanceof Mesh && o.material.name==='Champagne trim');
+    panel.children.find(o=>o instanceof Mesh && o.material.name==='Champagne trim');
   if(!(trim instanceof Mesh) && !garage)return;
   const wood=panel.children.find(o=>o instanceof Mesh && /Oak/.test(o.material.name));
-  if(!entry && !balcony && !suite && !garage && !wood)return;
+  if(!entry && !balcony && !garage && !wood)return;
   const surface=new Box3().setFromObject(wood??panel);
   const centre=surface.getCenter(new Vector3());
   const grip=new Parts('Pull_'+key,group);
@@ -49,7 +49,7 @@ export function fitHardware(root:Object3D, group:Group, key:string, panel:Object
     const pivot=new Box3().setFromObject(trim).getCenter(new Vector3());
     // Original pulls sat on air beside the stile. Centre on its 36 mm face.
     pull(pivot.x+Math.sign(shift)*.052,pivot.y,5.69,Math.PI,.294,.052);
-  }else if(suite || garage){
+  }else if(garage){
     pull(surface.max.x,surface.min.y+1.05,surface.max.z-.117,Math.PI/2,.232,.042);
   }else if(key.startsWith('Door_Bath_') && trim){
     const pivot=new Box3().setFromObject(trim).getCenter(new Vector3());

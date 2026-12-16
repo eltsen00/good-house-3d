@@ -3,6 +3,8 @@ import type { CharacterAction, FeatureModule, HouseState } from '../../types/hou
 import { daylightAt } from './VillaDaylight';
 
 type Motion = CharacterAction | 'Run' | 'Jump';
+// One full 24-frame cycle, measured at the planted foot (63 mm/frame).
+const WALK_STRIDE = 1.512;
 const ACTIONS: readonly CharacterAction[] = ['Idle', 'Walk', 'Wave', 'Fall'];
 // Tangency points of the two straight runs in the clear aisle, in house metres.
 const PATROL_EAST = 1.65;
@@ -12,7 +14,7 @@ const TURN_RADIUS = 0.32;
 const STRAIGHT = PATROL_SOUTH - PATROL_NORTH;
 const HALF_TURN = Math.PI * TURN_RADIUS;
 const LAP = 2 * (STRAIGHT + HALF_TURN);
-const WALK_METRES_PER_SECOND = 0.94;
+const WALK_METRES_PER_SECOND = 1.19;
 const FADE_SECONDS = 0.2;
 const SOLID_SHADOWS = new Set(['Body', 'Tops', 'Bottoms', 'Shoes', 'Hair']);
 
@@ -138,7 +140,7 @@ export class ResidentCharacter implements FeatureModule {
         action.time=this.jumpPhase!*action.getClip().duration;
       }else{
         // Source stride lengths, measured over one walk or three jog cycles.
-        const stride=running?4.74:1.42;
+        const stride=running?4.74:WALK_STRIDE;
         action.setEffectiveTimeScale(this.manualSpeed>.05?
           this.manualSpeed*action.getClip().duration/stride:1);
       }
@@ -149,7 +151,7 @@ export class ResidentCharacter implements FeatureModule {
     this.releaseControl();
     this.play(currentAction);
     if(currentAction==='Walk')this.playingAction?.setEffectiveTimeScale(
-      WALK_METRES_PER_SECOND*this.playingAction.getClip().duration/1.42);
+      WALK_METRES_PER_SECOND*this.playingAction.getClip().duration/WALK_STRIDE);
 
     if (currentAction === 'Fall') {
       // Aim down the longer half of the aisle, away from the raised edge of the rug.

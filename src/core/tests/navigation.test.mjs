@@ -84,8 +84,11 @@ test('third person follows the capsule, keeps movement speed and restores first 
   walk.setThirdPerson(true);
   assert.ok(walk.thirdPerson.visible && camera.position.z > start.z + 2);
   assert.ok(camera.fov > 45);
-  key('KeyW'); advance(1); key('KeyW', 'keyup');
-  near(walk.thirdPerson.feet.z, start.z - 1.36);
+  key('KeyW'); advance(.05);
+  assert.ok(walk.thirdPerson.speed > 0 && walk.thirdPerson.speed < 1.36);
+  advance(.95); key('KeyW', 'keyup');
+  const travelled=start.z-walk.thirdPerson.feet.z;
+  assert.ok(travelled>1.26 && travelled<1.30);
   near(walk.thirdPerson.speed, 1.36);
   advance(.1);
   assert.equal(walk.thirdPerson.speed, 0);
