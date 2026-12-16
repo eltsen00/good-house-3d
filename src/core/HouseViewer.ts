@@ -384,6 +384,7 @@ export class HouseViewer {
       interior?.fitout?.connect(this.walker);
       interior?.sharedBath?.connect(this.walker);
       interior?.connectTV?.(this.walker);
+      interior?.connectReading?.(this.walker);
     }
     this.picker.useVilla();
     // Keep existing texture bindings. Sharpen oblique views of floors,
@@ -577,7 +578,7 @@ export class HouseViewer {
         this.canvas.focus({ preventScroll: true });
         this.options.onNavigationMode?.('walk');
         this.options.onNavigationMessage?.(this.devices
-          ? 'WASD 移动，左键拖动环顾，V 切换视角，E 操作，Esc 返回。'
+          ? 'WASD 移动，Shift 跑步，空格跳跃，左键环顾，V 切换视角，E 操作，Esc 返回。'
           : 'WASD 移动，左键拖动环顾，Esc 返回。');
       } catch (error) {
         this.walker.exit();
@@ -785,7 +786,7 @@ export class HouseViewer {
         const pose = this.walker.thirdPerson;
         if (pose) {
           this.resident?.drive(pose);
-          if (this.devices) this.devices.manualAction = pose.speed > .05 ? 'Walk' : 'Idle';
+          if (this.devices) this.devices.manualAction = pose.jumpPhase!=null ? 'Jump' : pose.speed>1.75 ? 'Run' : pose.speed > .05 ? 'Walk' : 'Idle';
         }
       }
       if(trace) trace.walk=+(performance.now()-mark).toFixed(2);

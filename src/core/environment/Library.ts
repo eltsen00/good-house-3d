@@ -4,7 +4,7 @@ import { bindings } from './Books';
 import { omitParts, Parts } from './InteriorParts';
 import type { Finish, Point, Undo } from './InteriorParts';
 import { randomSequence } from './TreeGrowth';
-import { cabinetOffset } from './MediaWall';
+import { cabinetOffset,tvX } from './MediaWall';
 
 const levels=[.132,.521,.91,1.299,1.688];
 
@@ -91,6 +91,44 @@ export function library(root:Object3D,parent:Group,undo:Undo){
   pot(ivory,.052,levels[3]!,.044,.121);
   books.finish();
 
+  if(root.getObjectByName('Reading_Library')){
+    remove('Reading_Library',[3.75,6.88,-5.68],[7.10,9.48,-4.91]);
+    const wall=new Parts('Terrace_Library',parent);
+    wall.group.userData.deviceKey='Reading_Library';
+    wall.group.position.set(5.43,6.90,-5.566);
+    wall.box(shadow,[0,1.24,.026],[3.19,2.48,.052]);
+    wall.box(oak,[0,.112,.222],[3.16,.224,.343]);
+    for(const x of [-1.57,-.532,.532,1.57])
+      wall.box(oak,[x,1.348,.234],[.048,2.248,.428]);
+    for(let tier=0;tier<=5;tier++){
+      const y=.28+tier*.442;
+      wall.box(oak,[0,y-.026,.244],[3.204,.052,.451]);
+      if(tier===5)break;
+      for(let bay=0;bay<3;bay++){
+        const mid=(bay-1)*1.048;
+        const mode=(bay+2*tier)%5;
+        let x=mid-.465;
+        const count=mode===2?17:mode===1?8:11;
+        for(let j=0;j<count;j++){
+          const w=.028+.023*rand();
+          book(wall,seq++,x,y,.377+.04*rand(),w,.222+.116*rand(),.17+.06*rand());
+          x+=w+.002;
+        }
+        if(mode===2){
+          book(wall,seq++,x+.078,y,.396,.039,.315,.201,.24);
+        }else if(mode===1){
+          const profile=[[0,0],[.068,0],[.097,.04],[.103,.106],[.084,.172],[.04,.204],
+            [.037,.247],[.044,.253],[.034,.258],[.028,.239],[0,.215]] as const;
+          wall.add(tier%2?clay:ivory,new LatheGeometry(profile.map(v=>new Vector2(...v)),40).translate(mid+.234,y,.28));
+        }else{
+          for(let j=0;j<3+mode;j++)book(wall,(j+tier+bay)%8,mid+.438-j*.007,y+.041*j,.41-j*.006,
+            .041,.30-.01*j,.212,Math.PI/2);
+        }
+      }
+    }
+    wall.finish();
+  }
+
   // Turn each set of book spines toward the reader, not the window.
   function desktop(group:string,low:Point,high:Point,origin:Point,angle:number,n:number,device?:string){
     remove(group,low,high);
@@ -109,7 +147,7 @@ export function library(root:Object3D,parent:Group,undo:Undo){
   desktop('Living_Joinery',[6.59,.857,2.14],[6.76,1.17,2.58],[6.595,.858,2.36],-Math.PI/2,10);
   desktop('Bedroom_2F_A_Suite',[-6.53,4.434,-4.14],[-6.36,4.74,-3.83],[-6.368,4.435,-3.985],Math.PI/2,7);
   const flat=new Parts('Core_Lounge_Decor',parent);
-  for(const [x,y,z] of [[4.813,4.274,.302+cabinetOffset],[3.574,4.07,1.73]] as const){
+  for(const [x,y,z] of [[tvX+.82,4.274,.302+cabinetOffset],[3.574,4.07,1.73]] as const){
     book(flat,5,x+.143,y,z,.038,.286,.194,Math.PI/2);
     book(flat,3,x+.126,y+.038,z-.007,.034,.244,.185,Math.PI/2);
   }

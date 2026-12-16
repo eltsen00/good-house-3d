@@ -408,3 +408,41 @@ test('repeat dispose removes every listener, releases capture and restores tabin
   const position = h.camera.position.clone(); h.key('KeyW'); h.walk.update(1); assert.ok(h.camera.position.equals(position));
   assert.throws(() => h.walk.enter(), /已销毁/);
 });
+test('running and jumping share the capsule and cannot double jump or pass walls',()=>{
+  const {walk,key,enter,advance}=harness(fixture({wall:true}));
+  enter(new Vector3(-1.36,0,0));
+  walk.setThirdPerson(true);
+  key('ShiftLeft');key('KeyD');advance(.20);
+  near(walk.thirdPerson.speed,2.68);
+  key('Space');advance(.35);
+  const peak=walk.thirdPerson.feet.y;
+  assert.ok(peak>.30 && peak<.37);
+  assert.ok(walk.thirdPerson.jumpPhase>.4 && walk.thirdPerson.jumpPhase<.6);
+  key('Space');advance(.18);
+  assert.ok(walk.thirdPerson.feet.y<peak);
+  assert.ok(walk.thirdPerson.feet.x<-.28);
+  key('ShiftLeft','keyup');key('KeyD','keyup');advance(.54);
+  near(walk.thirdPerson.feet.y,0);
+  assert.equal(walk.thirdPerson.jumpPhase,undefined);
+  key('Space','keydown',{repeat:true});advance(.22);
+  near(walk.thirdPerson.feet.y,0);
+  walk.dispose();
+});
+
+test('low ceiling arrests an ascent and reset cancels a running jump',()=>{
+  const model=fixture();
+  block(model,[5,.2,5],[0,1.94,0]);
+  const {walk,key,enter,advance,camera}=harness(model);
+  enter(new Vector3(0,0,0));
+  key('Space');
+  for(let i=0;i<55;i++){
+    advance(1/60);
+    assert.ok(camera.position.y<=1.741);
+  }
+  near(camera.position.y,1.60);
+  walk.setThirdPerson(true);
+  key('Space');advance(.14);walk.reset();advance(.28);
+  assert.equal(walk.thirdPerson.jumpPhase,undefined);
+  near(walk.thirdPerson.feet.y,0);
+  walk.dispose();
+});

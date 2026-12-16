@@ -135,7 +135,7 @@ third('Door_Balcony_MasterSuite', '阳台门','door');
 third('Window_MasterSuite_Frame', '南侧落地窗', undefined, undefined, ['Window_MasterSuite_Glass']);
 third('Door_SkyLounge', '露台推拉门','door');
 third('SkyLounge_Drapes', '露台窗帘');
-third('Window_SkyLounge', '休闲厅外窗');
+third('Window_SkyLounge', '阅读区玻璃隔断',undefined,[4.41,6.918,-.066,6.426,9.823,.02]);
 third('Window_SkyLounge_East', '东侧外窗');
 third('Reading_Library', '书架');
 third('Reading_Lounge', '阅读座椅');

@@ -9,6 +9,7 @@ export class ThirdPersonRig {
   readonly eye = new Vector3();
   heading: number;
   speed = 0;
+  jumpPhase: number | undefined;
   visible = true;
   private extension = 1;
   private readonly desired = new Vector3();
@@ -23,7 +24,7 @@ export class ThirdPersonRig {
 
   update(camera: PerspectiveCamera, body: Capsule, yaw: number, pitch: number, dt: number) {
     const dx = body.start.x - this.feet.x, dz = body.start.z - this.feet.z;
-    this.speed = dt > 0 ? Math.min(1.36, Math.hypot(dx, dz) / dt) : 0;
+    this.speed = dt > 0 ? Math.min(2.7, Math.hypot(dx, dz) / dt) : 0;
     if (this.speed > .05) this.heading = Math.atan2(dx, dz);
     this.feet.copy(body.start);
     this.feet.y -= body.radius;

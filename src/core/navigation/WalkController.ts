@@ -20,7 +20,7 @@ export interface WalkControllerOptions {
 }
 
 const UP = new Vector3(0, 1, 0);
-const KEY_BITS: Readonly<Record<string, number>> = { KeyW: 1, KeyS: 2, KeyA: 4, KeyD: 8 };
+const KEY_BITS: Readonly<Record<string, number>> = { KeyW: 1, KeyS: 2, KeyA: 4, KeyD: 8, ShiftLeft: 16, ShiftRight: 32 };
 function finiteVector(v: Vector3): boolean { return Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z); }
 function editable(target: EventTarget | null): boolean {
   const node = target as HTMLElement | null;
@@ -68,6 +68,19 @@ export class WalkController {
   private yaw = 0;
   private pitch = 0;
   private grounded = false;
+  // Wind-up, ballistic flight and recovery are shared by both camera modes.
+  private jumpTime = -1;
+  private landing = -1;
+  private static readonly preparation=.105;
+  private static readonly flight=.52;
+  private static readonly recovery=.17;
+  private get jumpPhase() {
+    if(this.jumpTime<0)return undefined;
+    if(this.landing>=0)return (.75+.25*Math.min(1,this.landing/WalkController.recovery));
+    const wind=WalkController.preparation;
+    if(this.jumpTime<wind)return .208*this.jumpTime/wind;
+    return .208+.542*Math.min(1,(this.jumpTime-wind)/WalkController.flight);
+  }
 
   constructor(
     private readonly camera: PerspectiveCamera,
@@ -248,6 +261,18 @@ export class WalkController {
     const delta = Math.min(deltaSeconds, 0.1);
     const horizontal = ((this.keys & 8) ? 1 : 0) - ((this.keys & 4) ? 1 : 0);
     const longitudinal = ((this.keys & 1) ? 1 : 0) - ((this.keys & 2) ? 1 : 0);
+    const preparing=this.jumpTime>=0 && this.jumpTime<WalkController.preparation;
+    if(this.jumpTime>=0)this.jumpTime+=delta;
+    if(this.landing>=0){
+      this.landing+=delta;
+      if(this.landing>=WalkController.recovery)this.jumpTime=this.landing=-1;
+    }
+    if(preparing && this.jumpTime>=WalkController.preparation){
+      if(this.grounded){
+        this.velocity.y=10.5*WalkController.flight/2;
+        this.grounded=false;
+      }else this.jumpTime=-1;
+    }
     // Static friction on the sloped stair colliders. Airborne players must still fall.
     if (this.grounded && horizontal === 0 && longitudinal === 0) {
       this.velocity.set(0, 0, 0);
@@ -257,18 +282,26 @@ export class WalkController {
     this.forward.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
     this.right.crossVectors(this.forward, UP);
     this.movement.copy(this.forward).multiplyScalar(longitudinal).addScaledVector(this.right, horizontal);
-    if (this.movement.lengthSq() > 0) this.movement.normalize().multiplyScalar(this.follow ? 1.36 : this.speed);
+    const running=!!(this.keys & 48);
+    const pace=this.follow ? (running ? 2.68 : 1.36) : this.speed*(running ? 1.45 : 1);
+    if (this.movement.lengthSq() > 0) this.movement.normalize().multiplyScalar(pace);
     this.velocity.x = this.movement.x;
     this.velocity.z = this.movement.z;
-    const maxVelocity = Math.hypot(this.speed, Math.min(50, Math.abs(this.velocity.y) + this.gravity * delta));
+    const maxVelocity = Math.hypot(pace, Math.min(50, Math.abs(this.velocity.y) + this.gravity * delta));
     const steps = Math.max(1, Math.ceil(delta / (1 / 120)), Math.ceil(maxVelocity * delta / (WALK_DIMENSIONS.radius / 4)));
     const dt = delta / steps;
     for (let step = 0; step < steps; step += 1) {
-      this.velocity.y = Math.max(-50, this.velocity.y - this.gravity * dt);
+      const flying=this.jumpTime>=WalkController.preparation && this.landing<0;
+      this.velocity.y = Math.max(-50, this.velocity.y - (flying ? 10.5 : this.gravity) * dt);
       this.movement.copy(this.velocity).multiplyScalar(dt);
       this.capsule.translate(this.movement);
+      const vertical=this.velocity.y;
       this.grounded = this.world.resolve(this.capsule, this.velocity);
+      // A rounded foot can turn lateral speed into an extra upward impulse
+      // on the lip of a step. Only the initial takeoff can launch the body.
+      if(flying)this.velocity.y=Math.min(this.velocity.y,Math.max(0,vertical));
       if (this.grounded && this.velocity.y < 0) this.velocity.y = 0;
+      if(flying && this.grounded && this.velocity.y<=0)this.landing=0;
       if (this.outOfBounds()) {
         this.returnToSpawn();
         break;
@@ -348,6 +381,7 @@ export class WalkController {
   private syncCamera(dt = 0): void {
     if (this.follow) {
       this.pitch = Math.max(-1.1, Math.min(1.1, this.pitch));
+      this.follow.jumpPhase=this.jumpPhase;
       return this.follow.update(this.camera, this.capsule, this.yaw, this.pitch, dt);
     }
     this.camera.position.copy(this.capsule.start);
@@ -365,6 +399,11 @@ export class WalkController {
     if (event.code === 'Escape' && this.options.onExitRequested) {
       this.clearInput();
       this.options.onExitRequested();
+      event.preventDefault();
+      return;
+    }
+    if(event.code==='Space' && !event.ctrlKey && !event.metaKey && !event.altKey){
+      if(!event.repeat && this.grounded && this.jumpTime<0)this.jumpTime=0;
       event.preventDefault();
       return;
     }
@@ -411,7 +450,7 @@ export class WalkController {
       try { if (this.canvas.hasPointerCapture?.(pointer)) this.canvas.releasePointerCapture(pointer); } catch { /* Removed/lost pointer. */ }
     }
   }
-  private clearInput(): void { this.keys = 0; this.velocity.set(0, 0, 0); this.endDrag(); }
+  private clearInput(): void { this.jumpTime=this.landing=-1; this.keys = 0; this.velocity.set(0, 0, 0); this.endDrag(); }
 
   dispose(): void {
     if (this.disposed) return;

@@ -15,11 +15,11 @@ after(() => server.close());
 const { ResidentCharacter } = await server.ssrLoadModule('/src/modules/character/ResidentCharacter.ts');
 const { useHouseStore } = await server.ssrLoadModule('/src/store/useHouseStore.ts');
 
-function fixture(t) {
+function fixture(t, extra = []) {
   const store = useHouseStore(createPinia());
   const root = new Group();
   root.name = 'Character_Resident';
-  const animations = ['Idle', 'Walk', 'Wave', 'Fall'].map(name => new AnimationClip(name, 1, []));
+  const animations = ['Idle', 'Walk', 'Wave', 'Fall', ...extra].map(name => new AnimationClip(name, 1, []));
   const resident = new ResidentCharacter({ root, animations, dispose() {} });
   resident.init(new Scene(), new Group());
   t.after(() => resident.dispose());
@@ -56,6 +56,23 @@ test('manual navigation borrows one resident, then restores the resident before 
   assert.ok(model.position.equals(start));
   assert.equal(model.userData.pickable,undefined);
   assert.equal(model.visible,true);
+});
+
+test('navigation follows the jump phase, resumes running and supports legacy residents', t => {
+  for (const extra of [[], ['Run', 'Jump']]) {
+    const { resident, tick } = fixture(t, extra);
+    const pose = { feet: resident.model.position.clone(), heading: 0, speed: 2.68, visible: true };
+    const step = (input, expected) => {
+      resident.drive(input);
+      tick(.1);
+      assert.equal(resident.playingAction.getClip().name, expected);
+    };
+    step(pose, extra.length ? 'Run' : 'Walk');
+    step({ ...pose, jumpPhase: .52 }, extra.length ? 'Jump' : 'Walk');
+    if (extra.length) assert.equal(resident.playingAction.time, .52);
+    step(pose, extra.length ? 'Run' : 'Walk');
+    step({ ...pose, speed: 0 }, 'Idle');
+  }
 });
 
 test('a fall interrupts a greeting and holds its pose until reset', t => {

@@ -1,5 +1,15 @@
 # 住户角色
 
+## 当前别墅住户 · 小林
+
+页面使用本地的 `lin.glb`。以原版 Remy 住户的身体和 67 骨骨架为基础，调整脸型、五官、肤色和衣色，重建黑发与细框眼镜。保留原版 `resident.glb`，方便组内对照。
+
+沿用待机、行走、挥手和跌倒。行走修正左前臂、手部摆动和首尾衔接。另从 [Mixamo 动作归档](https://github.com/MisterYI/deevid-mixamo-assets/tree/main/anim) 选取 [Jogging](https://github.com/MisterYI/deevid-mixamo-assets/blob/main/anim/Jogging.glb) 和 [Jump](https://github.com/MisterYI/deevid-mixamo-assets/blob/main/anim/Jump.glb)，按骨骼重定向，去除水平位移并按鞋底高度校准。两个动作以 `Run`、`Jump` 嵌入模型，页面无需联网下载。来源与使用说明见下方。
+
+进入漫游后按 V 切换到第三人称。WASD 行走，按住 Shift 跑步，空格跳跃。地面动作按实际移动速度播放，跳跃动作跟随碰撞控制器的起跳、腾空和落地进度。两个新增动作只用于手动漫游，安全联动与自动巡游仍使用原来的四种状态。
+
+## 原始住户与预览
+
 `resident.glb` 中的住户 `Character_Resident` 身高约 1.76 m，保留 67 根骨骼。眼球和皮肤分别使用独立材质，眼皮与睫毛共用 `Blink` 形态键动画。待机时会眨眼和小幅转头，挥手时手掌在脸侧摆动。客厅灯和日照时间控制肤色补光，地面接触阴影跟随双脚、骨盆和头部。
 
 [别墅客厅四个动作与夜景演示](previews/resident-in-living-room.mp4) · [面部近景](previews/resident-portrait.jpg) · [挥手](previews/resident-wave.jpg) · [夜景](previews/resident-night.jpg)

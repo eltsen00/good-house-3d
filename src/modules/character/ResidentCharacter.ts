@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { CharacterAction, FeatureModule, HouseState } from '../../types/houseState';
 import { daylightAt } from './VillaDaylight';
 
+type Motion = CharacterAction | 'Run' | 'Jump';
 const ACTIONS: readonly CharacterAction[] = ['Idle', 'Walk', 'Wave', 'Fall'];
 // Tangency points of the two straight runs in the clear aisle, in house metres.
 const PATROL_EAST = 1.65;
@@ -26,13 +27,14 @@ export class ResidentCharacter implements FeatureModule {
 
   private readonly model: THREE.Group;
   private readonly mixer: THREE.AnimationMixer;
-  private readonly clips = new Map<CharacterAction, THREE.AnimationClip>();
-  private readonly actions = new Map<CharacterAction, THREE.AnimationAction>();
+  private readonly clips = new Map<Motion, THREE.AnimationClip>();
+  private readonly actions = new Map<Motion, THREE.AnimationAction>();
   private readonly skin = new Set<THREE.MeshStandardMaterial>();
   private playingAction: THREE.AnimationAction | null = null;
   private saved?: { position: THREE.Vector3; yaw: number; visible: boolean; pickable: unknown };
   private manualHeading = 0;
   private manualSpeed = 0;
+  private jumpPhase?:number;
   private patrolDistance = 0;
   private active = false;
   private disposed = false;
@@ -47,6 +49,10 @@ export class ResidentCharacter implements FeatureModule {
     }
 
     this.mixer = new THREE.AnimationMixer(this.model);
+    for(const name of ['Run','Jump'] as const){
+      const clip=asset.animations.find(a=>a.name===name);
+      if(clip)this.clips.set(name,clip);
+    }
     for (const name of ACTIONS) {
       const clip = asset.animations.find(clip => clip.name === name);
       if (!clip) throw new Error(`Missing resident animation ${name}`);
@@ -78,7 +84,7 @@ export class ResidentCharacter implements FeatureModule {
     rootModel.add(this.model);
     for (const [name, clip] of this.clips) {
       const action = this.mixer.clipAction(clip);
-      if (name === 'Fall' || name === 'Wave') {
+      if (name === 'Fall' || name === 'Wave' || name === 'Jump') {
         action.setLoop(THREE.LoopOnce, 1);
         action.clampWhenFinished = true;
       }
@@ -89,7 +95,7 @@ export class ResidentCharacter implements FeatureModule {
   }
 
   /** Temporarily lend this single resident to navigation, preserving the patrol. */
-  drive(pose: { feet: THREE.Vector3; heading: number; speed: number; visible: boolean }): void {
+  drive(pose: { feet: THREE.Vector3; heading: number; speed: number; visible: boolean; jumpPhase?:number }): void {
     const m = this.model;
     if (!this.saved) {
       this.saved = { position: m.position.clone(), yaw: m.rotation.y, visible: m.visible, pickable: m.userData.pickable };
@@ -99,6 +105,7 @@ export class ResidentCharacter implements FeatureModule {
     m.position.copy(pose.feet);
     m.visible = pose.visible;
     this.manualHeading = pose.heading;
+    this.jumpPhase=pose.jumpPhase;
     this.manualSpeed = pose.speed;
   }
 
@@ -122,15 +129,27 @@ export class ResidentCharacter implements FeatureModule {
     const bounce = THREE.MathUtils.lerp(state.smart.livingLightOn ? .15 : .01, .04, day);
     for (const mat of this.skin) mat.emissiveIntensity = bounce;
     if (this.saved && currentAction !== 'Fall') {
-      const walking = this.manualSpeed > .05;
-      this.play(walking ? 'Walk' : 'Idle');
-      this.playingAction?.setEffectiveTimeScale(walking ? Math.max(.6, this.manualSpeed / WALK_METRES_PER_SECOND) : 1);
+      const running=this.manualSpeed>1.75 && this.clips.has('Run');
+      const jumping=this.jumpPhase!==undefined && this.clips.has('Jump');
+      this.play(jumping?'Jump':running?'Run':this.manualSpeed>.05?'Walk':'Idle');
+      const action=this.playingAction!;
+      if(jumping){
+        action.setEffectiveTimeScale(0);
+        action.time=this.jumpPhase!*action.getClip().duration;
+      }else{
+        // Source stride lengths, measured over one walk or three jog cycles.
+        const stride=running?4.74:1.42;
+        action.setEffectiveTimeScale(this.manualSpeed>.05?
+          this.manualSpeed*action.getClip().duration/stride:1);
+      }
       this.face(this.manualHeading, deltaSeconds);
       this.mixer.update(deltaSeconds);
       return;
     }
     this.releaseControl();
     this.play(currentAction);
+    if(currentAction==='Walk')this.playingAction?.setEffectiveTimeScale(
+      WALK_METRES_PER_SECOND*this.playingAction.getClip().duration/1.42);
 
     if (currentAction === 'Fall') {
       // Aim down the longer half of the aisle, away from the raised edge of the rug.
@@ -214,12 +233,18 @@ export class ResidentCharacter implements FeatureModule {
     this.model.rotation.y = THREE.MathUtils.damp(yaw, yaw + shortest, 14, deltaSeconds);
   }
 
-  private play(name: CharacterAction): void {
+  private play(name: Motion): void {
     const next = this.actions.get(name);
     if (!next || next === this.playingAction) return;
 
     next.reset().setEffectiveTimeScale(1).setEffectiveWeight(1).play();
-    this.playingAction?.crossFadeTo(next, FADE_SECONDS, false);
+    const prev=this.playingAction?.getClip();
+    if(prev && ((prev.name==='Walk'&&name==='Run')||(prev.name==='Run'&&name==='Walk'))){
+      const phase=this.playingAction!.time/prev.duration*(prev.name==='Run'?3:1);
+      next.time=phase%1*next.getClip().duration/(name==='Run'?3:1);
+    }
+    const fade=name==='Jump' ? .086 : prev?.name==='Jump' ? .12 : FADE_SECONDS;
+    this.playingAction?.crossFadeTo(next, fade, false);
     this.playingAction = next;
   }
 }

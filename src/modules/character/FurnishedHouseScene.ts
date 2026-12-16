@@ -111,7 +111,7 @@ export async function mountFurnishedHouse(viewer: HouseViewer, signal: AbortSign
   let interiorField: Awaited<ReturnType<typeof loadInteriorField>> | undefined;
   let furniture: LoadedFurniturePlacement[] = [];
   try {
-    residentModel = await loader.loadUrl(`${baseUrl}models/character/resident.glb`, signal);
+    residentModel = await loader.loadUrl(`${baseUrl}models/character/lin.glb`, signal);
     signal.throwIfAborted();
     interiorField = await loadInteriorField(baseUrl, signal);
     signal.throwIfAborted();

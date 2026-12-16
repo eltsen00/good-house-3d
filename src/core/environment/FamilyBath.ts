@@ -4,6 +4,7 @@ import {
 } from 'three';
 import type { Object3D } from 'three';
 import type { WalkController } from '../navigation/WalkController';
+import { waterFinish } from './WaterFinish';
 import { bathCeilings } from '../../modules/character/FixtureLayout';
 import { hide, omitParts, Parts } from './InteriorParts';
 import type { Finish, Point, Undo } from './InteriorParts';
@@ -126,8 +127,8 @@ export function familyBath(root:Object3D,parent:Group,undo:Undo) {
     const [w,d,y]=profile[Math.round(v*(profile.length-1))]!;
     return ring(u,w,d,y);
   },1,1,true);
-  const water=finish(0x52bdcf,.14,.06);
-  water.transparent=true; water.opacity=.74; water.depthWrite=false;
+  const water=finish(0x329ea7,.18);
+  const clock=waterFinish(water);
   tub.surface(water,112,30,(u,v)=>ring(u,v*.784,v*.33,waterY+
     .004*Math.sin(23*v+Math.cos(u*Math.PI*6))*Math.sin(v*Math.PI)),1,1);
   tub.finish();
@@ -154,7 +155,7 @@ export function familyBath(root:Object3D,parent:Group,undo:Undo) {
   return {
     connect(walker:WalkController){walker.replaceRoom(bathZone,bathObstacles());},
     update(dt:number){
-      t+=dt;
+      t+=dt;clock.value=t;
       toys.forEach((toy,i)=>{
         toy.position.y=waterY+.005*Math.sin(t*1.8+i*2);
         toy.rotation.z=.038*Math.sin(t*1.6+i*2);

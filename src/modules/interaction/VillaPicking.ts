@@ -50,7 +50,7 @@ function piece(group: string, p: Vector3): string | undefined {
     case 'Core_Lounge_Decor':
     case 'Family_Study':
       if (x > 3.18 && x < 4.53 && z > 1.32 && z < 1.97 && y > 3.69 && y < 4.21) return 'Family_Table';
-      if (x > 2.62 && x < 5.08 && z < .45 && y < 4.32) return 'Family_Lounge_Console';
+      if (x > 2.44 && x < 4.49 && z < -.20 && y < 4.32) return 'Family_Lounge_Console';
       break;
     case 'Courtyard_Lounge':
       if (z < 8.65) return 'PatioSofa';

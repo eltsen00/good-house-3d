@@ -116,6 +116,7 @@ export class SceneStatusOverlay {
     });
     this.viewButton = this.walkButton.cloneNode(false) as HTMLButtonElement;
     this.viewButton.style.bottom = '60px';
+    this.viewButton.title = 'V 切换视角，WASD 移动，按住 Shift 跑步，空格跳跃';
     this.qualityButton = this.walkButton.cloneNode(false) as HTMLButtonElement;
     this.qualityButton.style.bottom = '104px';
     this.qualityButton.addEventListener('click', () => {

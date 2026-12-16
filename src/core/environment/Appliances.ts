@@ -6,7 +6,8 @@ import type { Object3D, Scene } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { FeatureModule, HouseState } from '../../types/houseState';
 import type { VillaDevices } from '../../modules/interaction/VillaDevices';
-import { screenFront } from './MediaWall';
+import { waterFinish } from './WaterFinish';
+import { screenFront,tvX } from './MediaWall';
 
 export class Appliances implements FeatureModule {
   readonly id = 'villa-appliances';
@@ -19,6 +20,7 @@ export class Appliances implements FeatureModule {
   private readonly canvas = document.createElement('canvas');
   private readonly texture = new CanvasTexture(this.canvas);
   private readonly context = this.canvas.getContext('2d')!;
+  private flow?: {value:number};
   private elapsed = 0;
   private painted = -1;
   private open = 0;
@@ -34,7 +36,7 @@ export class Appliances implements FeatureModule {
     root.add(this.root);
     const display = new MeshBasicMaterial({map:this.texture,toneMapped:false});
     for(const [key,x,y,z,width] of [
-      ['Living_TV',4.346,1.482,-.401,1.63],['Family_Lounge_TV',3.85,4.81,screenFront+.003,1.48],
+      ['Living_TV',4.346,1.482,-.401,1.63],['Family_Lounge_TV',tvX,4.81,screenFront+.003,1.48],
     ] as const) {
       const screen = new Mesh(new PlaneGeometry(width,width*9/16),display);
       screen.position.set(x,y,z);
@@ -68,16 +70,13 @@ export class Appliances implements FeatureModule {
     this.water.visible=false;
     this.water.userData.pickable=false;
     this.root.add(this.water);
-    const stream=new Mesh(new CylinderGeometry(.013,.008,.428,16),
-      new MeshBasicMaterial({color:0xb2ebff,transparent:true,opacity:.6,depthWrite:false}));
+    const water=new MeshStandardMaterial({color:0x9ad1e6,roughness:.15});
+    this.flow=waterFinish(water,true);
+    const stream=new Mesh(new CylinderGeometry(.013,.008,.428,24),water);
     stream.position.y=.214;
     this.water.add(stream);
-    const glint=new Mesh(new CylinderGeometry(.003,.0016,.428,8),
-      new MeshBasicMaterial({color:0xeeffff,transparent:true,opacity:.82,depthWrite:false}));
-    glint.position.set(.003,.214,.007);
-    this.water.add(glint);
     for(let i=0;i<3;i++){
-      const ring=new Mesh(new RingGeometry(.94,1,40),new MeshBasicMaterial({color:0xc9f4ff,transparent:true,depthWrite:false}));
+      const ring=new Mesh(new RingGeometry(.972,1,48),new MeshBasicMaterial({color:0xc9f4ff,transparent:true,depthWrite:false}));
       ring.rotation.x=-Math.PI/2;
       this.water.add(ring);
       this.ripples.push(ring);
@@ -130,11 +129,12 @@ export class Appliances implements FeatureModule {
     this.open=MathUtils.clamp(this.open+(active?1:-1)*dt*2,0,1);
     this.flap.rotation.x=-this.open*(1.09+.18*Math.sin(this.elapsed*1.25));
     this.water.visible=!!this.devices.running.Tap;
+    if(this.flow && this.water.visible)this.flow.value=this.elapsed;
     if(this.water.visible)for(let i=0;i<this.ripples.length;i++){
       const phase=(this.elapsed*1.6+i/3)%1;
       const ring=this.ripples[i]!;
       ring.scale.setScalar(.012+.088*phase);
-      ring.material.opacity=.86*(1-phase);
+      ring.material.opacity=.42*(1-phase);
     }
   }
   reset(){

@@ -78,7 +78,7 @@ test('Presentation time eases without changing simulation time and crosses midni
   assert.equal(clock.sample(night, 0, true), night);
 });
 
-test('TV, cabinet and navigation follow the recessed media wall and restore together',async()=>{
+test('TV and cabinet clear both bedroom doors after removing the divider and restore together',async()=>{
   const { mountTV, screenFront }=await server.ssrLoadModule('/src/core/environment/MediaWall.ts');
   const root=new Group(),study=new Group(),undo=[];
   study.name='Family_Study';root.add(study);
@@ -91,18 +91,21 @@ test('TV, cabinet and navigation follow the recessed media wall and restore toge
   const tv=part(root,'Family_Lounge_TV',[1.55,.88,.1],[3.85,4.81,.436]);
   const wall=part(study,'divider',[2.514,2.92,.1289],[3.846,5.114,.00795]);
   wall.material.name='Smoked Oak';
+  wall.geometry.clearGroups(); // The GLB packs the panel as a single material.
   const original=wall.geometry;
   root.updateMatrixWorld();
-  const sync=mountTV(root,{box(){}},wall.material,wall.material,undo);
+  const sync=mountTV(root,{box(){}},wall.material,undo);
   let fresh;
   sync({replaceRoom(_,boxes){fresh=boxes;}});
-  assert.ok(Math.abs(fresh[0].max.z-fresh[1].min.z)<1e-5);
-  assert.ok(Math.abs(fresh[2].min.z-fresh[0].max.z-.027)<1e-5);
-  assert.ok(Math.abs(fresh[2].max.z-screenFront)<1e-5);
+  assert.equal(fresh.length,2);
+  assert.equal(wall.visible,false);
+  assert.ok(fresh.every(b=>b.min.x>2.371 && b.max.x<4.561));
+  assert.ok(Math.abs(fresh[0].min.z+.69)<1e-5);
+  assert.ok(Math.abs(fresh[1].min.z+.663)<1e-5);
+  assert.ok(Math.abs(fresh[1].max.z-screenFront)<1e-5);
   assert.ok(fresh.every(b=>b.max.z<=0));
-  wall.geometry.computeBoundingBox();
-  assert.ok(Math.abs(wall.geometry.boundingBox.max.z+wall.position.z-fresh[0].max.z)<1e-5);
   for(const f of undo.reverse())f();
+  assert.equal(wall.visible,true);
   assert.equal(wall.geometry,original);
   assert.equal(tv.position.z,.436);assert.equal(cabinet.position.z,.176);
   for(const o of [tv,cabinet,wall]){o.geometry.dispose();o.material.dispose();}

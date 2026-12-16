@@ -3,7 +3,7 @@ import {
   TubeGeometry, Vector2, Vector3,
 } from 'three';
 import type { Group,Object3D } from 'three';
-import { cabinetOffset, mountTV } from './MediaWall';
+import { cabinetOffset, mountTV, tvX } from './MediaWall';
 import { Parts } from './InteriorParts';
 import type { Finish,Point,Undo } from './InteriorParts';
 import { randomSequence } from './TreeGrowth';
@@ -81,13 +81,13 @@ export function accents(root:Object3D,parent:Group,undo:Undo) {
 
   if(root.getObjectByName('Family_Lounge_Console')) {
     const family=new Parts('Core_Lounge_Decor',parent);
-    const connect=mountTV(root,family,walnut,ink,undo);
+    const connect=mountTV(root,family,ink,undo);
     const dz=connect ? cabinetOffset : 0;
-    fronts(family,3.85,3.964,.396+dz,2.30,.54,false);
+    fronts(family,tvX,3.964,.396+dz,1.97,.54,false);
     const vase=[[0,0],[.077,0],[.10,.063],[.096,.133],[.045,.202],
       [.038,.235],[.043,.242],[.037,.242],[.029,.223],[.034,.196]];
-    family.add(celadon,new LatheGeometry(vase.map(([r,h])=>new Vector2(r,h)),48).translate(2.858,4.274,.223+dz));
-    sprigs(family,[2.858,4.512,.223+dz],.332);
+    family.add(celadon,new LatheGeometry(vase.map(([r,h])=>new Vector2(r,h)),48).translate(tvX-.865,4.274,.223+dz));
+    sprigs(family,[tvX-.865,4.512,.223+dz],.332);
     family.finish();
     return connect;
   }
