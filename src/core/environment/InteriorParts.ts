@@ -2,7 +2,7 @@ import {
   Box3, BufferGeometry, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial, Vector3,
 } from 'three';
 import type { Object3D } from 'three';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { indexedBox } from './IndexedBox';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export type Point = [number,number,number];
@@ -87,7 +87,7 @@ export class Parts {
   }
 
   box(mat:Finish,at:Point,dimensions:Point,radius=.006) {
-    const g=new RoundedBoxGeometry(...dimensions,2,radius).translate(...at);
+    const g=indexedBox(...dimensions,2,radius).translate(...at);
     this.add(mat,g);
   }
 

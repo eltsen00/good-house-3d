@@ -13,9 +13,24 @@ const server = await createServer({
 });
 after(() => server.close());
 const { FacadeGlass } = await server.ssrLoadModule('/src/core/environment/FacadeGlass.ts');
+const { indexedBox } = await server.ssrLoadModule('/src/core/environment/IndexedBox.ts');
+
 const { joinery } = await server.ssrLoadModule('/src/core/environment/Joinery.ts');
 const { drivewayCar } = await server.ssrLoadModule('/src/core/environment/DrivewayCar.ts');
 const { detailSurfaces } = await server.ssrLoadModule('/src/core/environment/SurfaceDetail.ts');
+
+test('batched rounded boxes preserve every triangle, normal and UV across seams', () => {
+  for (const segments of [1,2]) {
+    const args = [.34,.51,.09,segments,.008];
+    const original = new RoundedBoxGeometry(...args).translate(1,2,3);
+    const packed = indexedBox(...args).translate(1,2,3);
+    assert.ok(packed.attributes.position.count < original.attributes.position.count / 3);
+    const expanded = packed.toNonIndexed();
+    for (const name of ['position','normal','uv']) {
+      assert.deepEqual(expanded.attributes[name].array,original.attributes[name].array);
+    }
+  }
+});
 
 test('south glazing reuses a view across floors, skips interior views and restores the sash', ()=>{
   const scene = new Scene(), root=new Group(), camera=new PerspectiveCamera(55,1.6,.05,250);

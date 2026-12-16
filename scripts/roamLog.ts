@@ -1,4 +1,5 @@
 import { appendFile, mkdir, rename, stat } from 'node:fs/promises';
+import { freemem, totalmem } from 'node:os';
 import { isIP } from 'node:net';
 import path from 'node:path';
 import type { Connect, Plugin } from 'vite';
@@ -36,7 +37,9 @@ const collect:Connect.NextHandleFunction=(req,res,next)=>{
     try {
       const entry=JSON.parse(body);
       if (entry?.version!==1 || !Array.isArray(entry.frames) || entry.frames.length>48) return finish(400);
-      const line=JSON.stringify({received:new Date().toISOString(),...entry});
+      // Sample physical memory on receipt only, outside the browser's render loop.
+      const line=JSON.stringify({...entry,received:new Date().toISOString(),
+        freeMiB:Math.round(freemem()/1048576),totalMiB:Math.round(totalmem()/1048576)});
       writes=writes.then(()=>record(line)).then(()=>finish(204),()=>finish(500));
     } catch { finish(400); }
   });

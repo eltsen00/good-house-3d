@@ -18,10 +18,11 @@ test('monitor records a raw 1.43 s interruption, its neighbours and no backgroun
   t.after(() => { delete globalThis.document; delete globalThis.window; delete globalThis.location; });
   const camera = new PerspectiveCamera();
   const monitor = new RoamMonitor({
-    getContext: () => ({ getExtension: () => null }),
+    getContext: () => ({ getExtension: () => assert.fail('GPU timing must be opt-in') }),
     domElement: { width: 1200, height: 800 },
     info: { render: { calls: 1, triangles: 2 }, memory: { geometries: 1, textures: 1 } },
   }, new Scene());
+  t.after(() => monitor.dispose());
   let raf = 1;
   const render = dt => {
     const frame = monitor.start(raf += dt, performance.now());
@@ -41,6 +42,9 @@ test('monitor records a raw 1.43 s interruption, its neighbours and no backgroun
   assert.equal(row.worstMs,1430);
   assert.deepEqual(row.peak.xyz,[-2.06,5.25,.6]);
   assert.equal(row.peak.gpu,null);
+  assert.equal(row.gpuTiming,false);
+  assert.equal(row.peak.loopDelay,0);
+  assert.equal(row.frames.at(-10).loopDelay,0);
   assert.equal(row.frames.length,30);
   assert.equal(row.frames.at(-9).raf,1430);
   monitor.dispose();

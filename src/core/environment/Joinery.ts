@@ -1,6 +1,6 @@
 import { BufferAttribute, Group, Mesh, MeshStandardMaterial, Vector3 } from 'three';
 import type { BufferGeometry, Object3D } from 'three';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { indexedBox } from './IndexedBox';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // Exported chamfers split vertices at every face and UV island. Blend only
@@ -54,7 +54,7 @@ export function joinery(house: Object3D, parent: Group) {
   function beam(mat: MeshStandardMaterial,x:number,y:number,z:number,w:number,h:number,d:number) {
     let parts = batches.get(mat);
     if (!parts) batches.set(mat,parts=[]);
-    const g = new RoundedBoxGeometry(w,h,d,1,Math.min(.005,w*.19,h*.19,d*.19));
+    const g = indexedBox(w,h,d,1,Math.min(.005,w*.19,h*.19,d*.19));
     parts.push(g.translate(x,y,z));
   }
   // Dimensions in the same world coordinates as the villa's floor plates.

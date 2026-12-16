@@ -123,6 +123,7 @@ export class HouseViewer {
   setSmooth(enabled: boolean): void {
     if (this.disposed || this.options.debug || this.smoothMode===enabled) return;
     this.smoothMode=enabled;
+    this.canvas.classList.toggle('house-smooth',enabled);
     try { localStorage.setItem(qualityKey,enabled?'smooth':'quality'); } catch { /* session only */ }
     this.clearSnapshot();
     this.contacts?.setSmooth(enabled);
@@ -146,11 +147,15 @@ export class HouseViewer {
       try { this.smoothMode=localStorage.getItem(qualityKey)!=='quality'; } catch { /* storage unavailable */ }
     }
     const canvas = document.createElement('canvas');
-    const context = canvas.getContext('webgl2', { antialias: true, powerPreference: 'high-performance' });
+    // ContactShadows applies MSAA to its own HDR target in quality mode.
+    // The final canvas only receives a fullscreen composite in the villa.
+    const antialias = !!options.debug;
+    const context = canvas.getContext('webgl2', { antialias, powerPreference: 'high-performance' });
     if (!context) throw new Error('当前浏览器无法创建 WebGL 2 上下文。');
-    this.renderer = new WebGLRenderer({ canvas, context, antialias: true, powerPreference: 'high-performance' });
+    this.renderer = new WebGLRenderer({ canvas, context, antialias, powerPreference: 'high-performance' });
     this.canvas = this.renderer.domElement;
     this.canvas.className = 'house-viewer-canvas';
+    this.canvas.classList.toggle('house-smooth',this.smoothMode);
     this.canvas.style.cssText = 'display:block;width:100%;height:100%;touch-action:none;';
     this.canvas.setAttribute('aria-label', '三维调试视口：左键旋转，滚轮缩放，中键或 Shift 加左键平移，单击选择物体');
     this.canvas.tabIndex = 0;
@@ -728,7 +733,7 @@ export class HouseViewer {
     this.height = this.container.clientHeight;
     if (this.width > 0 && this.height > 0) {
       const native = Math.min(window.devicePixelRatio || 1, 2);
-      const budget = this.smoothMode ? 1920*1080 : 2560*1440;
+      const budget = this.smoothMode ? 1600*900 : 2560*1440;
       const scale = Math.sqrt(budget/(this.width*this.height));
       // Apply the pixel budget after DPR. Otherwise a 2x display allocates
       // a 4K multisample HDR buffer even when the CSS viewport is only 1080p.

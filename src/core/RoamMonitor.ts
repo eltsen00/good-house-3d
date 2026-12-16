@@ -2,13 +2,14 @@ import { PointLight, SpotLight, Vector3 } from 'three';
 import type { PerspectiveCamera, Scene, WebGLRenderer } from 'three';
 
 type Frame = {
-  id:number; t:number; gap:number; raf:number; walk:number; update:number; pick:number;
+  id:number; t:number; gap:number; raf:number; loopDelay:number; rafLag:number; focused:boolean; walk:number; update:number; pick:number;
   module:string; moduleMs:number; glass:number; render:number; cpu:number; gpu:number|null;
   xyz:number[]; dir:number[]; mode:string; hour:number; smooth:boolean; mirror:boolean;
   power:number; dirty:number; calls:number; triangles:number; programs:number;
   textures:number; geometries:number; width:number; height:number;
 };
 type Timer = { TIME_ELAPSED_EXT:number; GPU_DISJOINT_EXT:number };
+const pulseMs=125;
 const endpoint='/__villa_roam';
 const ms=(n:number)=>Math.round(n*10)/10;
 const xyz=(v:Vector3)=>[v.x,v.y,v.z].map(n=>Math.round(n*100)/100);
@@ -29,6 +30,10 @@ export class RoamMonitor {
   private readonly mirror;
   private readonly observer?:PerformanceObserver;
   private readonly tasks:{t:number;ms:number}[]=[];
+  // A separate timer keeps ticking even when the browser skips frame callbacks.
+  private readonly pulse:ReturnType<typeof setInterval>;
+  private beat=performance.now();
+  private delay=0;
   private saving=false;
   private last=0;
   private lastRaf=0;
@@ -46,7 +51,14 @@ export class RoamMonitor {
 
   constructor(private readonly renderer:WebGLRenderer,scene:Scene) {
     this.gl=renderer.getContext() as WebGL2RenderingContext;
-    this.timer=this.gl.getExtension('EXT_disjoint_timer_query_webgl2');
+    // Timer queries add driver traffic to every frame. Opt in only for GPU profiling.
+    this.timer=new URLSearchParams(location.search).get('gpuTiming')==='1'
+      ? this.gl.getExtension('EXT_disjoint_timer_query_webgl2') : null;
+    this.pulse=setInterval(()=>{
+      const now=performance.now();
+      this.delay=Math.max(this.delay,now-this.beat-pulseMs);
+      this.beat=now;
+    },pulseMs);
     this.lights=scene.children.filter((o):o is PointLight|SpotLight=>o instanceof PointLight || o instanceof SpotLight);
     this.mirror=scene.getObjectByName('Core_VanityMirror');
     if (typeof PerformanceObserver!=='undefined' && PerformanceObserver.supportedEntryTypes?.includes('longtask')) {
@@ -70,16 +82,22 @@ export class RoamMonitor {
     }
   }
 
-  resume() { this.last=this.lastRaf=0; }
+  resume() {
+    this.last=this.lastRaf=this.delay=0;
+    this.beat=performance.now();
+  }
 
   start(raf:number,now:number):Frame {
     this.poll();
     const frame:Frame={
       id:++this.seq,t:ms(now),gap:this.last?ms(now-this.last):0,raf:this.lastRaf?ms(raf-this.lastRaf):0,
+      loopDelay:this.last?ms(Math.max(this.delay,now-this.beat-pulseMs)):0,
+      rafLag:ms(now-raf),focused:document.hasFocus?.()??true,
       walk:0,update:0,pick:0,module:'',moduleMs:0,glass:0,render:0,cpu:0,gpu:null,
       xyz:[],dir:[],mode:'',hour:0,smooth:false,mirror:false,power:0,dirty:0,
       calls:0,triangles:0,programs:0,textures:0,geometries:0,width:0,height:0,
     };
+    this.delay=0;
     this.last=now;
     this.lastRaf=raf;
     return frame;
@@ -162,7 +180,7 @@ export class RoamMonitor {
     if (!this.history.length) return;
     const sample=reason==='sample';
     const entry={
-      version:1,session:this.session,automated:navigator.webdriver,reason,time:new Date().toISOString(),worstMs:this.worst,
+      version:1,gpuTiming:!!this.timer,session:this.session,automated:navigator.webdriver,reason,time:new Date().toISOString(),worstMs:this.worst,
       peak:this.peak,over40:this.over40,intervals:this.count,
       fps:this.elapsed?ms(1000*this.count/this.elapsed):null,
       lightNames:this.lights.map(light=>light.name),
@@ -200,6 +218,7 @@ export class RoamMonitor {
   dispose() {
     if(this.dead)return;
     this.dead=true;
+    clearInterval(this.pulse);
     this.flush();
     this.observer?.disconnect();
     window.removeEventListener('pagehide',this.flush);

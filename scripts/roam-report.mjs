@@ -28,6 +28,8 @@ for (const entry of entries) {
     frame: peak.id, ms: worstMs, hour: peak.hour, mode: peak.mode,
     xyz: peak.xyz.join(','), glass: peak.mirror, cpu: max('cpu'),
     gpu: window.some(f => f.gpu!=null) ? max('gpu') : null,
+    loopDelay: peak.loopDelay ?? null, rafLag: peak.rafLag ?? null, focused: peak.focused ?? null,
+    freeMiB: entry.freeMiB ?? null,
     mainTask: Math.max(0,...task.map(t=>t.ms)), dirty: peak.dirty,
     programsDelta: changed('programs'), texturesDelta: changed('textures'),
   });

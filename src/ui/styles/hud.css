@@ -133,6 +133,13 @@ body,
   contain: layout style;
 }
 
+/* Avoid resampling the moving 3D canvas behind each HUD panel. */
+body:has(.house-viewer-canvas.house-smooth) .hud-surface {
+  background: var(--hud-bg-elevated);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
 /* Top Bar */
 .hud-top-bar {
   position: fixed;
