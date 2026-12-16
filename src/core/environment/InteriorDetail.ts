@@ -1,6 +1,7 @@
 import { Group, Mesh } from 'three';
 import type { Object3D, Scene } from 'three';
 import type { FeatureModule, HouseState } from '../../types/houseState';
+import { roofPavilion } from './RoofPavilion';
 import { LivingCurtains, roomDrapes } from './LivingCurtains';
 import type { VillaDevices } from '../../modules/interaction/VillaDevices';
 import { softFurnishings } from './SoftFurnishings';
@@ -36,6 +37,7 @@ export class InteriorDetail implements FeatureModule {
     root.updateWorldMatrix(true,true);
     root.add(this.group);
     this.sharedBath=familyBath(root,this.group,this.undo);
+    roofPavilion(root,this.group,this.undo);
     softFurnishings(root,this.group,this.undo);
     kitchenDetail(root,this.group,this.undo);
     if(this.devices && root.getObjectByName('Kitchen_Millwork')) {

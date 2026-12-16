@@ -2,6 +2,7 @@ import {
   BoxGeometry, Color, CanvasTexture, Fog, Group, InstancedMesh, MathUtils, Mesh,
   MeshBasicMaterial, MeshStandardMaterial, Object3D, PlaneGeometry, Scene, Vector3,
 } from 'three';
+import { illuminateRoof } from './RoofPavilion';
 import { woodland } from './Woodland';
 import { detailSurfaces } from './SurfaceDetail';
 import { joinery } from './Joinery';
@@ -68,11 +69,12 @@ export class VillaLandscape implements FeatureModule {
     this.restore.push(detailSurfaces(root));
     this.restore.push(joinery(root,this.root));
     this.restore.push(drivewayCar(root,this.root));
+    illuminateRoof(root,this.lamps,this.restore);
     // Diffusers should follow the same daylight and away mode as the wall wash.
     root.traverseVisible(node=>{
       if (!(node instanceof Mesh) || !(node.material instanceof MeshStandardMaterial)) return;
       const mat=node.material;
-      if (/^Light_(Entry_Vertical_[LR]|Porch)_glow$/.test(mat.name) ||
+      if (mat.name==='Roof opal' || node.name==='Light_Roof_Terrace_Cove' || /^Light_(Entry_Vertical_[LR]|Porch)_glow$/.test(mat.name) ||
           (mat.name==='Warm Interior Glow' && /^(Sconces|Balcony_Trim|Sky_Cladding)/.test(node.parent?.name ?? ''))) {
         this.diffusers.set(mat,mat.emissiveIntensity);
       }

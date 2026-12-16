@@ -26,7 +26,7 @@ const interior = new Box3(new Vector3(-7.45, 0, -6), new Vector3(7.45, 10.15, 6)
 // Fixture centres in the exported villa, just below each diffuser. The last
 // three lights are positioned by BedroomLighting when the occupied room changes.
 const fixtures = [
-  { position: fixedEmitters.living, size: 512, power: 1.25 },
+  { position: fixedEmitters.living, size: 512, power: 1.64 },
   { position: fixedEmitters.entry, size: 256, power: .76 },
   { position: fixedEmitters.dining, size: 384, power: .8 },
   { position: fixedEmitters.kitchen, size: 512, power: 1.12 },
@@ -75,7 +75,8 @@ const localLighting = /* glsl */ `
   float galleryLight(vec3 p, vec3 n, float y) {
     vec2 pair = p.x < -4.5 ? vec2(-6.20,-4.50) : p.x < -2.85 ? vec2(-4.50,-2.85)
               : p.x < -1.15 ? vec2(-2.85,-1.15) : p.x < .74 ? vec2(-1.15,.74) : vec2(.74,2.327);
-    return downlight(p,n,vec3(pair.x,y,.625))+downlight(p,n,vec3(pair.y,y,.625));
+    float depth = y<7. ? .23 : .624;
+    return downlight(p,n,vec3(pair.x,y,depth))+downlight(p,n,vec3(pair.y,y,depth));
   }
   float floorVisibility(vec2 pos, vec4 bounds, float blur) {
     vec2 d = abs(pos-bounds.xy) - bounds.zw;
@@ -141,7 +142,13 @@ const indirect = /* glsl */ `
         wall = max(0.,dot(n,strip))/(.04+3.*dot(strip,strip));
       }
       reflectedLight.directDiffuse += diffuseColor.rgb*(1.-metalnessFactor)*visibility *
-        villaTint*livingPower*(cove*.44+wall*.37);
+        villaTint*livingPower*(cove*.65+wall*.46);
+      // Diffuse return from the ceiling coves, feathered at the open
+      // hallway. Retain contact shading and the selected lamp colour.
+      float bounce = smoothstep(2.22,2.94,p.x)*(1.-smoothstep(6.3,6.72,p.x))
+        *smoothstep(-.57,-.19,p.z)*(1.-smoothstep(5.34,5.68,p.z));
+      reflectedLight.indirectDiffuse += diffuseColor.rgb*(1.-metalnessFactor)*visibility
+        *villaTint*vec3(1.,.83,.66)*livingPower*bounce*mix(.215,.055,day);
     }
     // A manually switched or emergency bedroom remains lit from the
     // corridor. Reuse the distance field instead of another shadow map.

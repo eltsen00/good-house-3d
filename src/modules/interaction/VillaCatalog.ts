@@ -160,6 +160,7 @@ patio('PatioWest','单人椅',undefined,[2.02,.31,9.97,2.95,1.18,10.85]);
 patio('PatioEast','单人椅',undefined,[3.55,.31,9.97,4.48,1.18,10.85]);
 room('庭院 · 车道')('Core_DrivewayCar', '汽车', undefined, undefined, ['Driveway_Car_02']);
 room('庭院 · 后院')('Terrace_Dining_Furniture', '户外餐桌椅');
+room('屋顶 · 楼梯间')('Door_Roof', '屋顶推拉门','door');
 room('屋顶 · 露台')('Roof_Terrace_Lounge', '露台桌椅');
 room('屋顶 · 露台')('Light_Roof_Terrace_Cove', '檐下灯带');
 room('屋顶 · 能源区')('SolarPanel_Roof', '光伏阵列', 'solar', undefined, ['SolarCell_Grid','PV_Modules','PV_Supports']);

@@ -1,7 +1,7 @@
 import { BoxGeometry, CylinderGeometry, Mesh, MeshStandardMaterial } from 'three';
 import type { Group, Object3D } from 'three';
 import { bathCeilings, fixedEmitters } from '../../modules/character/FixtureLayout';
-import { omitParts, Parts } from './InteriorParts';
+import { hide, omitParts, Parts } from './InteriorParts';
 import type { Finish, Point, Undo } from './InteriorParts';
 
 // World-space dimensions measured against the shipped villa's slab undersides.
@@ -96,15 +96,21 @@ export function installFixtures(root: Object3D, parent: Group, undo: Undo) {
   for (const floor of [2,3]) {
     const offset=(floor-2)*3.3;
     const group=mount('Gallery_'+floor);
-    // Only one of the six fittings lies below the lowered crossing beam.
+    // The second-floor study partitions start at z=.66. The old row at
+    // .624 cut through three wall heads. Centre the whole row in the clear aisle.
+    const depth=floor===2 ? .23 : .624;
     root.getObjectByName('Gallery_'+floor)?.traverse(node=>{
       if (!(node instanceof Mesh) || node.material.name!=='Bedroom opal') return;
-      if (omitParts(node,undo,b=>b.min.x > -1.3 && b.max.x < -.98)) {
-        disc(group,node.material,-1.15,.624,6.5045+offset,6.542+offset,.111);
-      }
+      if(floor===2) {
+        hide(node,undo);
+        for(const x of [-6.2,-4.5,-2.85,.74,2.327])
+          disc(group,node.material,x,depth,6.5045,6.5935,.111);
+      } else if(!omitParts(node,undo,b=>b.min.x > -1.3 && b.max.x < -.98))return;
+      // Only the centre light sits beneath the lowered beam.
+      disc(group,node.material,-1.15,depth,6.5045+offset,6.542+offset,.111);
     });
     for (const u of [-6.2,-4.5,-2.85,.74,2.327]) {
-      disc(group,brass,u,.624,6.5934+offset,6.62+offset,.118);
+      disc(group,brass,u,depth,6.5934+offset,6.62+offset,.118);
     }
     group.finish();
   }

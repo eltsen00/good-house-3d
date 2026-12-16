@@ -18,6 +18,30 @@ const { BathroomMirrors } = await server.ssrLoadModule('/src/core/environment/Ba
 const { BedroomLighting } = await server.ssrLoadModule('/src/modules/character/BedroomLighting.ts');
 const { InteriorShading } = await server.ssrLoadModule('/src/modules/character/InteriorShading.ts');
 
+test('second-floor gallery diffusers and trim clear the partition at z=.66',()=>{
+  const root=new Group(),gallery=new Group(),parent=new Group(),undo=[];
+  gallery.name='Gallery_2';
+  root.add(gallery,parent);
+  const opal=new MeshStandardMaterial({name:'Bedroom opal'});
+  const fixture=new Mesh(new BoxGeometry(.22,.09,.22),opal);
+  fixture.position.set(-4.5,6.55,.624);
+  gallery.add(fixture);
+  root.updateMatrixWorld(true);
+  installFixtures(root,parent,undo);
+  const row=parent.getObjectByName('Mount_Gallery_2');
+  assert.ok(!fixture.visible);
+  assert.equal(row.children.length,2);
+  for(const batch of row.children){
+    const b=new Box3().setFromObject(batch);
+    assert.ok(b.max.z<.66 && b.min.z>0);
+    assert.ok(Math.abs((b.max.z+b.min.z)/2-.23)<.001);
+  }
+  for(const f of undo.reverse())f();
+  assert.ok(fixture.visible);
+  parent.traverse(o=>{if(o.isMesh)o.geometry.dispose();});
+  opal.dispose();fixture.geometry.dispose();
+});
+
 test('villa fixture and window shadows respect daylight, manual control, relocation and teardown', () => {
   const scene = new Scene(), root = new Object3D(), camera = new PerspectiveCamera();
   root.userData.bedroomLights = [1,9,0, 0,8,0, 2,8,0];

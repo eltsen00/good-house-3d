@@ -12,6 +12,7 @@ const server = await createServer({
 });
 after(() => server.close());
 const { KitchenFitout } = await server.ssrLoadModule('/src/core/environment/KitchenFitout.ts');
+const { roofPavilion } = await server.ssrLoadModule('/src/core/environment/RoofPavilion.ts');
 const { VillaDoors } = await server.ssrLoadModule('/src/core/environment/VillaDoors.ts');
 const { DoorBarrier } = await server.ssrLoadModule('/src/core/navigation/DoorBarrier.ts');
 const { WalkCollisionWorld } = await server.ssrLoadModule('/src/core/navigation/WalkCollisionWorld.ts');
@@ -318,6 +319,41 @@ test('hood, bathroom fan and mirror switches stay local and clear with the scene
   assert.equal(devices.running.Bath_Mirror_Main,undefined);
   devices.resetRooms();
   assert.deepEqual(devices.running,{});
+});
+
+test('roof slider opens by default, blocks both sides, reverses on contact and resets open', t=>{
+  setActivePinia(createPinia());
+  const devices=useVillaDevices(),root=new Group(),parent=new Group(),pavilion=new Group();
+  pavilion.name='Stair_Pavilion';
+  root.add(parent,pavilion);
+  const undo=[];
+  roofPavilion(root,parent,undo);
+  const walker={body:null,installDoors(){}};
+  const doors=new VillaDoors(devices,walker);
+  doors.init(new Scene(),root);
+  const leaf=doors.leaves.find(d=>d.key==='Door_Roof');
+  const item=byNode.get(leaf.key);
+  const run=()=>{for(let i=0;i<120;i++)doors.update(1/60);};
+  t.after(()=>{
+    doors.dispose();
+    parent.traverse(o=>{if(o.isMesh)o.geometry.dispose();});
+    for(const f of undo.reverse())f();
+  });
+  assert.equal(leaf.progress,1);
+  const threshold=body(-.64,10.20,.04);
+  assert.ok(!leaf.barrier.contact(threshold));
+  assert.equal(doors.opening(new Ray(new Vector3(-.64,11.8,-1),new Vector3(0,0,1)),2),'Door_Roof');
+  walker.body=threshold;
+  devices.toggle(item);run();
+  assert.equal(devices.blocked.Door_Roof,true);
+  assert.equal(leaf.progress,1);
+  walker.body=null;
+  devices.toggle(item);run();
+  assert.equal(leaf.progress,0);
+  for(const sign of [-1,1])assert.ok(leaf.barrier.contact(body(-.64,10.2,.04+sign*.21)));
+  devices.resetVilla();doors.reset();
+  assert.equal(leaf.progress,1);
+  assert.ok(!leaf.barrier.contact(threshold));
 });
 
 test('glazed door controls start closed and return to the same state on reset', t=>{

@@ -15,7 +15,7 @@ const slides: Record<string, number> = {
   Door_Bedroom_1F_Senior: seniorSlide, Door_Bedroom_2F_A: 1.026, Door_Bedroom_2F_B: -1.028,
   Door_Bedroom_2F_C: 1.026, Door_Bedroom_3F_Master: 1.026, Door_Bedroom_3F_Guest: -1.028,
   Door_Bath_East: -.946, Door_Bath_Main: -.946, Door_Bath_Senior: .788,
-  Door_Garage_Internal: 1.035,
+  Door_Garage_Internal: 1.035, Door_Roof: 1.18,
   Door_Balcony_FamilyRoom: -1.294, Door_Balcony_Bedroom_2F_West: 1.037,
   Door_Balcony_MasterSuite: 1.294, Door_SkyLounge: -1.214,
 };
@@ -185,7 +185,14 @@ export class VillaDoors implements FeatureModule {
         ? glazedPanel(root,frame,this.undo) : frame;
       if (panel) this.leaves.push(new Leaf(key, root, panel, this.undo));
     }
-    this.walker.installDoors(this.leaves.map(d=>d.original),this.leaves.map(d=>d.barrier));
+    const originals=this.leaves.filter(d=>d.key!=='Door_Roof').map(d=>d.original);
+    if(root.getObjectByName('Door_Roof')) {
+      // The new parked panel sits in front of an existing solid wall.
+      // Retain that wall, remove only the three obsolete inner rail proxies.
+      for(const x of [-2.307,-1.197,-.093])
+        originals.push(new Box3(new Vector3(x-.045,10.195,-4.925),new Vector3(x+.045,11.26,-1.074)));
+    }
+    this.walker.installDoors(originals,this.leaves.map(d=>d.barrier));
   }
 
   // Empty doorways remain usable in first person. Never look through a
