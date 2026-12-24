@@ -26,6 +26,7 @@ const depth = /* glsl */ `
 // The shorter depth step avoids silhouettes casting halos across the room.
 const occlusion = depth + /* glsl */ `
   uniform bool fastMode;
+  uniform bool recovering;
   uniform vec2 inverseFocal;
   uniform vec2 pixel;
   vec3 positionAt(vec2 uv) {
@@ -50,7 +51,7 @@ const occlusion = depth + /* glsl */ `
     vec2 dir = vec2(cos(phi),sin(phi));
     vec2 radius = .5 * min(.72/z,.36) / inverseFocal;
     float sum = 0.;
-    int count = fastMode ? 16 : 32;
+    int count = recovering ? 8 : fastMode ? 16 : 32;
     for (int i=0; i<count; ++i) {
       float r = (float(i)+.5)/float(count);
       vec2 uv = uvScreen + radius*dir*(.018+.982*r*r);
@@ -114,6 +115,7 @@ export class ContactShadows {
   private readonly uniforms = {
     indoors: { value: false },
     fastMode: { value: false },
+    recovering: { value: false },
     clipRange: { value: new Vector2() }, inverseFocal: { value: new Vector2() },
     pixel: { value: new Vector2() }, stepUV: { value: new Vector2() },
     zBuffer: { value: this.beauty.depthTexture }, colorBuffer: { value: this.beauty.texture },
@@ -152,7 +154,8 @@ export class ContactShadows {
     await ready;
   }
 
-  render(renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera, present = true): void {
+  render(renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera, present = true, recovering=false): void {
+    this.uniforms.recovering.value=recovering;
     const { x: w, y: h } = renderer.getDrawingBufferSize(this.size);
     this.beauty.setSize(w, h);
     this.ao.setSize(Math.ceil(w/2), Math.ceil(h/2));

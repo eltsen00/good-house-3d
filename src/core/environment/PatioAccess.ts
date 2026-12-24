@@ -1,6 +1,7 @@
 import { Group, Mesh, PlaneGeometry } from 'three';
 import type { Box3, Object3D } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { frontApproach } from './FrontApproach';
 import { omitParts } from './InteriorParts';
 
 // The villa exports a continuous basalt curb on the east side of the
@@ -30,35 +31,43 @@ export function installPatioAccess(root: Object3D): (() => void) | undefined {
 
   const access = new Group();
   access.name = 'Courtyard_Entry';
+  const recessed=frontApproach(root,proxy,path,access,restore);
+  if(!recessed) connectRaisedPatio(access,walls,proxy,path);
+  root.add(access);
+  restore.push(() => {
+    access.removeFromParent();
+    access.traverse(node=>{if(node instanceof Mesh)node.geometry.dispose();});
+  });
+  return undo;
+}
+
+// Older exports lack a separate driveway and still use the raised lawn.
+function connectRaisedPatio(access:Group,walls:Mesh,proxy:Mesh,path:Mesh){
   const center = 9.05, width = 1.86;
   const low = center - width / 2, high = center + width / 2;
   for (const [start, end] of [[5.99, low], [high, 12.29]] as const) {
-    const curb = new Mesh(new RoundedBoxGeometry(.25, .62, end - start, 2, .012), walls.material);
-    curb.position.set(.94, .28, (start + end) / 2);
+    const base=-.03;
+    const curb = new Mesh(new RoundedBoxGeometry(.25, .59-base, end - start, 2, .012), walls.material);
+    curb.position.set(.94, (.59+base)/2, (start + end) / 2);
     access.add(curb);
   }
-  // Two 11.5 cm rises connect the 9 cm entry path to the 32 cm deck.
-  for (const [start, end, top] of [[.61, 1.012, .205], [1.012, 1.325, .322]] as const) {
-    const step = new Mesh(new RoundedBoxGeometry(end - start, top - .075, width, 2, .007), path.material);
-    step.position.set((start + end) / 2, (top + .075) / 2, center);
+  const bottom=.09;
+  const steps=[[.61, 1.012, .205], [1.012, 1.325, .322]] as const;
+  for (const [start, end, top] of steps) {
+    const step = new Mesh(new RoundedBoxGeometry(end - start, top - bottom + .015, width, 2, .007), path.material);
+    step.position.set((start + end) / 2, (top + bottom - .015) / 2, center);
     step.userData.collidable = false;
     access.add(step);
   }
 
   // Like the indoor stairs, use a smooth walking surface under the treads.
   // The end meets the lawn's collider without leaving a vertical lip.
-  const run = .68, rise = .22;
+  const run = .68, rise = .31-bottom;
   const surface = new PlaneGeometry(Math.hypot(run, rise), width);
   surface.rotateX(-Math.PI / 2).rotateZ(Math.atan2(rise, run));
   const ramp = new Mesh(surface, proxy.material);
-  ramp.position.set(1.05 - run / 2, .09 + rise / 2, center);
+  ramp.position.set(1.05 - run / 2, bottom + rise / 2, center);
   ramp.userData = { walkSurface: true, pickable: false };
   ramp.visible = false;
   access.add(ramp);
-  root.add(access);
-  restore.push(() => {
-    access.removeFromParent();
-    for (const node of access.children) if (node instanceof Mesh) node.geometry.dispose();
-  });
-  return undo;
 }

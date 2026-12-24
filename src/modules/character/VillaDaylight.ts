@@ -51,9 +51,9 @@ export class VillaDaylight implements FeatureModule {
       if (this.sun) this.sun.shadow.needsUpdate = true;
     }
     // Reuse the shadow map between animation samples when the sun is stationary.
-    if (!this.sun || !(delta > 0)) return;
+    if (!this.sun || !(delta > 0) || (this.smooth && daylightAt(hour)===0)) return;
     const idle = state.character.currentAction === 'Idle';
-    const interval = this.smooth ? (idle ? 1/10 : 1/24) : (idle ? 1/30 : 1/60);
+    const interval = this.smooth ? (idle ? 1/5 : 1/24) : (idle ? 1/30 : 1/60);
     this.shadowElapsed += delta;
     if (this.shadowElapsed + 1e-6 >= interval) {
       this.sun.shadow.needsUpdate = true;

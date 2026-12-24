@@ -2,6 +2,7 @@ import {
   BoxGeometry, Color, CanvasTexture, Fog, Group, InstancedMesh, MathUtils, Mesh,
   MeshBasicMaterial, MeshStandardMaterial, Object3D, PlaneGeometry, Scene, Vector3,
 } from 'three';
+import { drop, gradedLawn } from './EntryGrade';
 import { illuminateRoof } from './RoofPavilion';
 import { woodland } from './Woodland';
 import { detailSurfaces } from './SurfaceDetail';
@@ -74,6 +75,7 @@ export class VillaLandscape implements FeatureModule {
     root.traverseVisible(node=>{
       if (!(node instanceof Mesh) || !(node.material instanceof MeshStandardMaterial)) return;
       const mat=node.material;
+      if(mat.name==='Entrance stair strip')this.diffusers.set(mat,3.2);
       if (mat.name==='Roof opal' || node.name==='Light_Roof_Terrace_Cove' || /^Light_(Entry_Vertical_[LR]|Porch)_glow$/.test(mat.name) ||
           (mat.name==='Warm Interior Glow' && /^(Sconces|Balcony_Trim|Sky_Cladding)/.test(node.parent?.name ?? ''))) {
         this.diffusers.set(mat,mat.emissiveIntensity);
@@ -82,10 +84,10 @@ export class VillaLandscape implements FeatureModule {
     const turf = root.getObjectByName('Site_Ground');
     const grass = turf instanceof Mesh ? turf.material : undefined;
     const road = root.getObjectByName('Street_Asphalt');
-    const meadow = new PlaneGeometry(360,360);
+    const lowered=!!root.getObjectByName('Front_Approach');
+    const meadow = lowered?gradedLawn(true):new PlaneGeometry(360,360);
     const lawn = new Mesh(meadow,grass);
-    lawn.rotation.x = -Math.PI/2;
-    lawn.position.y = -.045;
+    if(!lowered){lawn.rotation.x=-Math.PI/2;lawn.position.y=-.045;}
     lawn.receiveShadow = true;
     this.root.add(lawn);
     this.restore.push(() => { meadow.dispose(); if (!grass) lawn.material.dispose(); });
@@ -96,7 +98,7 @@ export class VillaLandscape implements FeatureModule {
       const material = shared ?? new MeshStandardMaterial({color,roughness:.92});
       for (const side of [-1,1]) {
         const strip = new Mesh(geometry, material);
-        strip.position.set(side*94.5, height/2-.10,z);
+        strip.position.set(side*94.5, height/2-.10-(lowered?drop:0),z);
         strip.receiveShadow = true;
         this.root.add(strip);
       }
@@ -170,6 +172,11 @@ export class VillaLandscape implements FeatureModule {
       const node = root.getObjectByName(name);
       if (node instanceof Mesh && node.material instanceof MeshStandardMaterial) materials.add(node.material);
     }
+    const approach=root.getObjectByName('Front_Approach');
+    approach?.traverse(o=>{
+      if(o instanceof Mesh && o.material instanceof MeshStandardMaterial && o.material.name!=='Entrance stair strip')
+        materials.add(o.material);
+    });
     for (const mat of materials) {
       const before = mat.onBeforeCompile, cache = mat.customProgramCacheKey;
       const key = cache.call(mat)+':villa-wall-wash';
@@ -197,6 +204,14 @@ export class VillaLandscape implements FeatureModule {
               float drop = max(0.,3.149-wp.y);
               wash += .84*smoothstep(0.,.31,drop)*exp(-dot(offset,offset)/(.32+.57*drop))/(1.+.31*drop);
               if (wp.y < .5) {
+                if (wp.x> -1.34 && wp.x<.815 && wp.z>7.3 && wp.z<8.8) {
+                  // Soft spill from the three strips under the stone nosings.
+                  float stepIndex=clamp(floor((wp.z-7.39)/.385),0.,2.);
+                  float dz=wp.z-(7.45+stepIndex*.385);
+                  float dy=wp.y-(.03-stepIndex*.13);
+                  float fade=smoothstep(0.,.16,min(wp.x+1.34,.815-wp.x));
+                  wash+=fade*.76*exp(-9.*abs(dz)-8.*abs(dy));
+                }
                 vec2 p = wp.xz - vec2(-3.8,6.55);
                 wash += .24*exp(-.29*dot(p,p));
                 p = wp.xz-vec2(5.,8.);

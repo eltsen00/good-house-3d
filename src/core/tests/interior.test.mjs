@@ -17,6 +17,29 @@ const { recess } = await server.ssrLoadModule('/src/core/environment/KitchenDeta
 const { LightingTime } = await server.ssrLoadModule('/src/core/environment/LightingTime.ts');
 const { InteriorDetail } = await server.ssrLoadModule('/src/core/environment/InteriorDetail.ts');
 
+test('raised seats expose recessed water on all three floors', async()=>{
+  const {toilets}=await server.ssrLoadModule('/src/core/environment/Toilets.ts');
+  const {palette}=await server.ssrLoadModule('/src/core/environment/Trim.ts');
+  const root=new Group(),undo=[];
+  const sites=[['Senior',.724,.085,-3.975],['East',-2.899,3.684,2.206],['Main',-4.751,6.984,2.727]];
+  for(const [name] of sites){
+    const bath=new Group();bath.name='Bath_Vanity_'+name;root.add(bath);
+  }
+  toilets(root,root,palette(undo),undo);
+  root.updateMatrixWorld(true);
+  for(const [name,x,y,z] of sites){
+    const bowl=root.getObjectByName('Toilet_'+name);
+    const ray=new Raycaster(new Vector3(x,y+1,z),new Vector3(0,-1,0));
+    const [surface]=ray.intersectObject(bowl);
+    assert.ok(surface.object.material.transparent);
+    assert.ok(Math.abs(surface.point.y-y-.283)<.002);
+    ray.ray.origin.z+=.16;
+    const [seat]=ray.intersectObject(bowl);
+    assert.ok(seat.point.y>y+.46 && seat.point.y<y+.49);
+  }
+  root.traverse(o=>o.geometry?.dispose());undo.reverse().forEach(fn=>fn());
+});
+
 test('Removing one object in a shared GLB mesh preserves adjacent objects across UV seams', () => {
   const original = mergeGeometries([new BoxGeometry(), new BoxGeometry().translate(2,0,0)]);
   const mesh = new Mesh(original);
@@ -98,6 +121,19 @@ test('Lounge seats use finite geometry and restore the original model on disposa
   detail.dispose();
   assert.equal(root.children.length, 1);
   assert.equal(sofa.visible, true);
+});
+
+test('smooth clock coalesces sun and shadow updates without delaying the final time', () => {
+  const clock = new LightingTime();
+  const state = hour => ({ smart: {sceneMode:'home'}, comfort: {sunHour:hour} });
+  clock.sample(state(10),0,false,true);
+  const hours = new Set();
+  for (let i=0;i<120;i++) hours.add(clock.sample(state(11+i/30),1/120,false,true).comfort.sunHour);
+  assert.ok(hours.size <= 26 && hours.size >= 18);
+  const target = state(15);
+  assert.equal(clock.sample(target,1,false,true),target);
+  const night = state(2);
+  assert.equal(clock.sample(night,.001,true,true),night);
 });
 
 test('Presentation time eases without changing simulation time and crosses midnight by the short path', () => {
@@ -213,7 +249,57 @@ test('balcony seating leaves the sliding door and the railing aisle clear',async
   connect({replaceRoom(_,b){boxes=b;}});
   assert.equal(boxes.length,3);
   assert.ok(boxes.every(b=>b.min.x>3.7+.25 && b.max.z<8.55-.7));
-  assert.ok(boxes.every(b=>Math.abs(b.min.y-3.77)<.001));
+  assert.ok(boxes.every(b=>Math.abs(b.min.y-(3.641-.014*(6.89-5.865)))<.001));
   parent.traverse(o=>{if(o.isMesh)o.geometry.dispose();});
   for(const f of undo.reverse())f();
+});
+
+test('deck and collision proxy fall towards drain, sill no longer climbs above track, disposal restores source',async()=>{
+  const {gradeDecks}=await server.ssrLoadModule('/src/core/environment/WeatherAccess.ts');
+  const root=new Group();
+  const source=new BoxGeometry(6.46,.2,2.75).translate(3.76,3.67,7.24);
+  const floor=new Mesh(source),proxy=new Mesh(source);
+  floor.name='Balcony_2F_East_Floor';proxy.name='WalkObstacles';
+  const sill=new Mesh(new BoxGeometry(1.294,.116,.657).translate(3.051,3.712,5.1315));
+  sill.name='Sill_Window_FamilyRoom';
+  const ramp=sill.geometry.attributes.position;
+  for(let i=0;i<ramp.count;i++)if(ramp.getZ(i)<5 && ramp.getY(i)>3.7)ramp.setY(i,3.655);
+  root.add(floor,proxy,sill);
+  const restore=gradeDecks(root);
+  for(const o of [floor,proxy]){
+    const pos=o.geometry.attributes.position;
+    for(let i=0;i<pos.count;i++){
+      const y=pos.getY(i);
+      const expected=y>3.59?3.641-.014*(pos.getZ(i)-5.865):3.57;
+      assert.ok(Math.abs(y-expected)<.0001);
+    }
+  }
+  assert.ok(sill.geometry.boundingBox.max.y<=3.661);
+  restore();
+  assert.equal(proxy.geometry,source);
+  assert.equal(floor.geometry,source);
+  source.dispose();sill.geometry.dispose();
+});
+
+test('laundry turns against the bathroom wall and clears the straight balcony route',async()=>{
+  const {relocateLaundry}=await server.ssrLoadModule('/src/core/environment/HouseFitout.ts');
+  const root=new Group(),undo=[];
+  const old=new BoxGeometry(2.12,2.86,.79).translate(-3.08,8.39,3.61);
+  const bank=new Mesh(old),washer=new Mesh(old);
+  bank.name='Laundry_Bank';washer.name='Washer_Bath';root.add(bank,washer);
+  root.updateWorldMatrix(true,true);
+  const connect=relocateLaundry(root,undo);
+  connect({replaceRoom(original,[after]){
+    assert.ok(original.containsPoint(new Vector3(-2.04,7.46,3.54)));
+    assert.ok(after.max.x< -3.24&&after.min.x>= -4.2);
+    assert.ok(after.max.z<4&&after.min.z>1.16);
+  }});
+  for(const node of [bank,washer]){
+    node.geometry.computeBoundingBox();
+    assert.ok(node.geometry.boundingBox.max.x< -3.24);
+  }
+  undo.reverse().forEach(f=>f());
+  assert.equal(bank.geometry,old);
+  assert.equal(washer.geometry,old);
+  old.dispose();
 });

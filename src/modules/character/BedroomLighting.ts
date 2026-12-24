@@ -53,7 +53,7 @@ export class BedroomLighting implements FeatureModule {
     return candidate;
   }
 
-  constructor(private readonly camera: Camera) {}
+  constructor(private readonly camera: Camera, private readonly person?:()=>string|undefined) {}
 
   init(scene: Scene, root: Object3D): void {
     for (const key of Object.keys(fixedEmitters) as (keyof typeof fixedEmitters)[]) {
@@ -100,7 +100,8 @@ export class BedroomLighting implements FeatureModule {
     this.dining.intensity = 2.85 * power;
     this.kitchen.intensity = 8.6 * power;
 
-    const next = this.rooms.find(room => room.bounds.containsPoint(this.camera.position));
+    const occupied=this.person?.();
+    const next = this.rooms.find(room => this.person ? room.key===occupied : room.bounds.containsPoint(this.camera.position));
     // A shadow target can be prepared from the corridor. Only the
     // room actually entered powers its diffusers and automatic switch.
     this.main.userData.occupiedFixture = next?.key;

@@ -151,6 +151,21 @@ export class WalkController {
     this.world.doors = [...doors,...barriers];
   }
 
+  connectGlazing(original:Box3,leaves:DoorBarrier[]){
+    const previous=this.world.doors;
+    this.world.replaceObstacles([{original}]);
+    this.world.doors=[...previous,...leaves];
+    return {
+      body:()=>this.body,
+      dispose:()=>{
+        if(!this.world.doors.includes(leaves[0]!))return;
+        const remaining=this.world.doors.filter(d=>!leaves.includes(d));
+        this.world.replaceObstacles([{original:new Box3(),replacement:original}]);
+        this.world.doors=remaining;
+      }
+    };
+  }
+
   /** Find headroom beside a preset, without changing the configured spawn. */
   findStandingPoint(feet: Vector3): boolean {
     if (this.world.empty || !finiteVector(feet)) return false;

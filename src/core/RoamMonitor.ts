@@ -2,11 +2,16 @@ import { PointLight, SpotLight, Vector3 } from 'three';
 import type { PerspectiveCamera, Scene, WebGLRenderer } from 'three';
 
 type Frame = {
+  targetHour?:number; focus?:string;
+  clock?:number; recovering?:boolean; zone?:string; tab?:string;
   id:number; t:number; gap:number; raf:number; loopDelay:number; rafLag:number; focused:boolean; walk:number; update:number; pick:number;
   module:string; moduleMs:number; glass:number; render:number; cpu:number; gpu:number|null;
   xyz:number[]; dir:number[]; mode:string; hour:number; smooth:boolean; mirror:boolean;
   power:number; dirty:number; calls:number; triangles:number; programs:number;
   textures:number; geometries:number; width:number; height:number;
+};
+type AnimationFrameEntry = PerformanceEntry & {
+  renderStart:number; styleAndLayoutStart:number; scripts:readonly {duration:number}[];
 };
 type Timer = { TIME_ELAPSED_EXT:number; GPU_DISJOINT_EXT:number };
 const pulseMs=125;
@@ -28,7 +33,11 @@ export class RoamMonitor {
   private readonly session=Math.random().toString(36).slice(2,12);
   private readonly lights:(PointLight|SpotLight)[];
   private readonly mirror;
+  private readonly adapter:string;
   private readonly observer?:PerformanceObserver;
+  private readonly frameObserver?:PerformanceObserver;
+  private readonly longFrames:{t:number;ms:number;beforeRender:number;script:number;layoutAndPaint:number}[]=[];
+  private readonly presentation=new URLSearchParams(location.search).get('presentation')==='1';
   private readonly tasks:{t:number;ms:number}[]=[];
   // A separate timer keeps ticking even when the browser skips frame callbacks.
   private readonly pulse:ReturnType<typeof setInterval>;
@@ -51,6 +60,8 @@ export class RoamMonitor {
 
   constructor(private readonly renderer:WebGLRenderer,scene:Scene) {
     this.gl=renderer.getContext() as WebGL2RenderingContext;
+    const info=typeof this.gl.getParameter==='function' && this.gl.getExtension('WEBGL_debug_renderer_info');
+    this.adapter=info?String(this.gl.getParameter(info.UNMASKED_RENDERER_WEBGL)):'unknown';
     // Timer queries add driver traffic to every frame. Opt in only for GPU profiling.
     this.timer=new URLSearchParams(location.search).get('gpuTiming')==='1'
       ? this.gl.getExtension('EXT_disjoint_timer_query_webgl2') : null;
@@ -67,6 +78,20 @@ export class RoamMonitor {
         if(this.tasks.length>16)this.tasks.splice(0,this.tasks.length-16);
       });
       this.observer.observe({type:'longtask'});
+    }
+    // A long frame can occur with no long JS task. Keep phase timings, never
+    // script URLs or input contents. beforeRender is not a GPU time estimate.
+    if (typeof PerformanceObserver!=='undefined' && PerformanceObserver.supportedEntryTypes?.includes('long-animation-frame')) {
+      this.frameObserver=new PerformanceObserver(list=>{
+        for(const e of list.getEntries() as AnimationFrameEntry[]) {
+          this.longFrames.push({t:ms(e.startTime),ms:ms(e.duration),
+            beforeRender:ms(e.renderStart?e.renderStart-e.startTime:0),
+            script:ms(e.scripts.reduce((sum,s)=>sum+s.duration,0)),
+            layoutAndPaint:ms(e.styleAndLayoutStart?e.startTime+e.duration-e.styleAndLayoutStart:0)});
+        }
+        if(this.longFrames.length>12)this.longFrames.splice(0,this.longFrames.length-12);
+      });
+      this.frameObserver.observe({type:'long-animation-frame'});
     }
     if (this.tag) {
       this.tag.title='点击或按 F8 下载本次漫游性能日志';
@@ -151,6 +176,7 @@ export class RoamMonitor {
     frame.xyz=xyz(camera.position);
     frame.dir=xyz(camera.getWorldDirection(this.dir));
     frame.mode=mode;
+    frame.focus=document.activeElement===domElement?'scene':document.activeElement?.tagName;
     frame.hour=ms(hour);
     frame.smooth=smooth;
     frame.width=domElement.width;
@@ -180,11 +206,13 @@ export class RoamMonitor {
     if (!this.history.length) return;
     const sample=reason==='sample';
     const entry={
-      version:1,gpuTiming:!!this.timer,session:this.session,automated:navigator.webdriver,reason,time:new Date().toISOString(),worstMs:this.worst,
+      version:1,adapter:this.adapter,gpuTiming:!!this.timer,session:this.session,automated:navigator.webdriver,reason,time:new Date().toISOString(),worstMs:this.worst,
       peak:this.peak,over40:this.over40,intervals:this.count,
       fps:this.elapsed?ms(1000*this.count/this.elapsed):null,
       lightNames:this.lights.map(light=>light.name),
       heapMiB:Math.round(((performance as Performance & {memory?:{usedJSHeapSize:number}}).memory?.usedJSHeapSize??0)/1048576),
+      presentation:this.presentation,
+      longFrames:this.longFrames.filter(f=>f.t+f.ms>=this.lastReport).slice(-6),
       tasks:this.tasks.filter(task=>task.t+task.ms>=this.lastReport).slice(-6),frames:this.history.slice(sample?-10:-30),
     };
     this.reports.push(entry);
@@ -221,6 +249,7 @@ export class RoamMonitor {
     clearInterval(this.pulse);
     this.flush();
     this.observer?.disconnect();
+    this.frameObserver?.disconnect();
     window.removeEventListener('pagehide',this.flush);
     document.removeEventListener('keydown',this.key);
     this.tag?.removeEventListener('click',this.download);

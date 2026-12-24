@@ -1,8 +1,9 @@
+import { bathCeilings } from '../character/FixtureLayout';
 import { vanityLayout } from '../../core/environment/VanityLayout';
 
 // The asset hierarchy remains untouched. A single semantic item can cover
 // several exported nodes, or just part of a mesh batched by material.
-export type Control = 'window' | 'lamp' | 'curtain' | 'solar' | 'battery' | 'rain'
+export type Control = 'treadmill' | 'meal' | 'rack' | 'window' | 'wallSwitch' | 'lamp' | 'curtain' | 'solar' | 'battery' | 'rain'
   | 'smoke' | 'resident' | 'alarm' | 'entry' | 'door' | 'roomLight' | 'drape' | 'tv' | 'ac' | 'tap' | 'fridge' | 'cupboard' | 'drawer' | 'hood' | 'mirror' | 'fan';
 export type Extent = readonly [number, number, number, number, number, number];
 export interface VillaItem {
@@ -35,6 +36,7 @@ living('Living_CoffeeTable_Curated', '茶几', undefined, undefined, ['Living_Co
 living('Living_Plant_Curated', '桌面盆栽');
 living('Living_Vase_Curated', '花瓶', undefined, [3.86,.49,1.42,4.19,1.28,1.75]);
 living('Sideboard', '窗边柜', undefined, [6.25,.05,.51,6.98,.87,2.78]);
+living('Living_Wall_Switch','客厅墙壁开关','wallSwitch',[2.24,1.15,-.54,2.40,1.31,-.48]);
 living('Light_LivingRoom', '客厅吊灯', 'lamp', [3.48,2.98,1.34,5.12,3.3,2.6]);
 living('Curtain_LivingRoom', '客厅窗帘', 'curtain', [2.07,.06,5.4,7.23,3.1,5.64], ['Core_LivingCurtain']);
 living('Window_LivingRoom_Frame', '南侧落地窗', 'window', [2.03,.13,5.76,7.27,3.11,5.99],
@@ -49,6 +51,10 @@ room('一楼 · 门廊')('Light_Porch', '雨棚顶灯');
 room('一楼 · 门廊')('Light_Entry_Vertical_L', '入口灯带');
 room('一楼 · 门廊')('Light_Entry_Vertical_R', '入口灯带');
 const kitchen = room('一楼 · 厨房');
+room('一楼 · 餐厅')('DinnerBell','开饭铃','meal');
+for(const [i,label] of ['一楼 · 庭院','二楼 · 西阳台','三楼 · 南阳台','屋顶 · 花园'].entries()){
+  room(label)('Drying_'+(i+1),'折叠晾衣架','rack');
+}
 kitchen('Kitchen_Fridge', '冰箱冷藏室','fridge',[-7,.66,-5.5,-6.11,2.28,-4.56]);
 kitchen('ColdDrawer', '冷冻抽屉','drawer');
 kitchen('Kitchen_Hood', '抽油烟机','hood',[-3.9,1.78,-5.56,-2.82,2.36,-4.89]);
@@ -85,7 +91,7 @@ const wardrobes: Record<string, readonly [number,number,number,number]> = {
 for (const [key, label, base] of [
   ['1F_Senior', '一楼 · 老人房', 0], ['2F_A', '二楼 · 西卧', 3.6],
   ['2F_B', '二楼 · 中卧', 3.6], ['2F_C', '二楼 · 东卧', 3.6],
-  ['3F_Master', '三楼 · 主卧', 6.9], ['3F_Guest', '三楼 · 客卧', 6.9],
+  ['3F_Master', '三楼 · 男孩房', 6.9], ['3F_Guest', '三楼 · 女孩房', 6.9],
 ] as const) {
   const bed = room(label);
   bed('Core_Bedding_' + key, '卧床');
@@ -101,11 +107,15 @@ for (const [key, label, base] of [
 }
 for (const [id, label] of [['Senior','一楼 · 卫生间'], ['East','二楼 · 家庭浴室'], ['Main','三楼 · 卫生间']] as const) {
   const bath = room(label);
+  const lamp=bathCeilings.find(l=>l.name===id)!;
+  bath('Light_Bath_'+id,'浴室顶灯','roomLight',
+    [lamp.x-.15,lamp.y-.04,lamp.z[0]-.15,lamp.x+.15,lamp.y+.15,lamp.z[0]+.15]);
   bath('Door_Bath_' + id, '卫生间门','door');
   const { x,y,z,facing } = vanityLayout.find(insert => insert.name === id)!;
   bath('Bath_Mirror_' + id, '浴镜与镜前灯', 'mirror', [x-.05,y-.40,z-.40,x+.05,y+.40,z+.40]);
   bath('Bath_Vanity_' + id, '洗手台', undefined,
     [Math.min(x,x+.61*facing),y-1.56,z-.49, Math.max(x,x+.61*facing),y-.31,z+.49]);
+  bath('Toilet_'+id,'坐便器');
   bath('Fan_' + id, '换气扇','fan');
   bath('Shower_Glass_' + id, '淋浴隔断');
 }
@@ -121,18 +131,22 @@ family('Window_FamilyRoom_Frame', '南侧落地窗', undefined, undefined, ['Win
 family('Window_East_2', '东侧双扇窗', undefined, [7.22,4.14,2.66,7.30,6.2,4.25]);
 family('Window_Narrow_2', '东侧窄窗', undefined, [7.22,4.14,.38,7.30,6.2,1.18]);
 family('Curtain_Floor_02', '南侧窗帘','drape',[.50,3.645,5.32,7.22,6.57,5.54]);
-room('二楼 · 书房')('Study_Drape', '南侧窗帘','drape',[-6.72,3.645,5.32,-.80,6.57,5.54]);
-room('二楼 · 书房')('Study_Desk_2F', '书桌');
-room('二楼 · 书房')('Window_Bedroom_2F_West_Frame', '西侧落地窗', undefined, undefined, ['Window_Bedroom_2F_West_Glass']);
-room('二楼 · 书房')('Door_Balcony_Bedroom_2F_West', '阳台门','door');
+room('二楼 · 学习区')('Study_Drape', '南侧窗帘','drape',[-6.72,3.645,5.32,-.80,6.57,5.54]);
+room('二楼 · 学习区')('Study_Desk_2F', '书桌');
+room('二楼 · 学习区')('Window_Bedroom_2F_West_Frame', '西侧落地窗', undefined, undefined, ['Window_Bedroom_2F_West_Glass']);
+room('二楼 · 学习区')('Door_Balcony_Bedroom_2F_West', '阳台门','door');
+room('二楼 · 学习区')('Light_StudyDesk','学习区台灯','roomLight');
+room('三楼 · 健身区')('Treadmill','跑步机','treadmill');
 const third = room('三楼 · 休闲厅');
 third('Core_MultiFunction_Seating', '双人沙发');
 third('MultiFunction_Lounge_Table', '茶几');
+room('三楼 · 阳光书房')('Light_Reading','书房灯','roomLight');
 third('Light_MultiFunction', '吸顶灯','roomLight');
 third('Curtain_Floor_03', '南侧窗帘','drape');
 third('Door_Balcony_MasterSuite', '阳台门','door');
 third('Window_MasterSuite_Frame', '南侧落地窗', undefined, undefined, ['Window_MasterSuite_Glass']);
-third('Door_SkyLounge', '露台推拉门','door');
+third('Door_GardenRoom','东露台玻璃门','door');
+third('Door_SkyLounge', '阳光书房推拉门','door');
 third('SkyLounge_Drapes', '露台窗帘');
 third('Window_SkyLounge', '阅读区玻璃隔断',undefined,[4.41,6.918,-.066,6.426,9.823,.02]);
 third('Window_SkyLounge_East', '东侧外窗');
@@ -150,14 +164,13 @@ garage('EV_Charger_Garage', '充电桩', undefined, undefined, ['EV_Charger_Glow
 garage('Garage_ToolCabinet', '工具柜');
 garage('Light_Garage', '车库灯');
 const patio = room('庭院 · 会客区');
-patio('Planter_Window','窗下花坛',undefined,[5.81,.31,6.07,6.66,.82,6.73]);
-patio('Planter_East','东侧花坛',undefined,[8.16,.31,8.64,9.08,.82,10.56]);
-room('庭院 · 入户区')('Planter_Entry','入口花坛',undefined,[-2.83,.09,12.63,-.62,.60,13.31]);
+patio('Planter_Window','窗下花坛',undefined,[5.81,-.08,6.07,6.66,.56,6.73]);
+patio('Planter_East','东侧花坛',undefined,[8.16,-.3,8.64,9.08,.21,10.56]);
 room('庭院 · 车道')('Planter_West','车道花坛',undefined,[-10.35,-.03,8.06,-9.65,.47,12.96]);
-patio('PatioSofa','户外沙发',undefined,[2.02,.31,7.6,4.48,1.18,8.5]);
-patio('PatioTable','户外茶几',undefined,[2.62,.31,8.9,3.88,.82,9.57]);
-patio('PatioWest','单人椅',undefined,[2.02,.31,9.97,2.95,1.18,10.85]);
-patio('PatioEast','单人椅',undefined,[3.55,.31,9.97,4.48,1.18,10.85]);
+patio('PatioSofa','户外长椅',undefined,[1.65,-.3,7.98,4.11,.59,8.88]);
+patio('PatioTable','户外茶几',undefined,[2.25,-.3,9.28,3.51,.23,9.95]);
+patio('PatioWest','单人椅',undefined,[1.65,-.3,10.35,2.58,.59,11.23]);
+patio('PatioEast','单人椅',undefined,[3.18,-.3,10.35,4.11,.59,11.23]);
 room('庭院 · 车道')('Core_DrivewayCar', '汽车', undefined, undefined, ['Driveway_Car_02']);
 room('庭院 · 后院')('Terrace_Dining_Furniture', '户外餐桌椅');
 room('屋顶 · 楼梯间')('Door_Roof', '屋顶推拉门','door');

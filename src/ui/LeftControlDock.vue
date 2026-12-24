@@ -2,7 +2,8 @@
 import { computed, type Component } from 'vue';
 import { useHouseStore } from '@/store/useHouseStore';
 import type { DemoTab } from '@/types/houseState';
-import { DEMO_TABS } from '@/ui/labels';
+import HudIcon from './HudIcon.vue';
+const titles={overview:'住宅概览',safety:'安全防护',comfort:'健康舒适',green:'绿色低碳',smart:'智慧联动'};
 import ComfortPanel from '@/ui/panels/ComfortPanel.vue';
 import GreenPanel from '@/ui/panels/GreenPanel.vue';
 import OverviewPanel from '@/ui/panels/OverviewPanel.vue';
@@ -42,28 +43,11 @@ const activePanel = computed<Component>(() => panelMap[store.activeTab]);
 
   <aside v-else class="hud-dock-left hud-surface hud-interactive">
     <div class="hud-dock-header">
-      <h2 class="hud-dock-title">数字孪生演示控制台</h2>
-      <button type="button" class="hud-icon-btn" @click="emit('toggle')">
-        收起
+      <h2 class="hud-dock-title"><HudIcon :name="store.activeTab"/>{{ titles[store.activeTab] }}</h2>
+      <button type="button" class="hud-icon-btn" aria-label="收起控制" @click="emit('toggle')">
+        <HudIcon name="left" :size="15"/>
       </button>
     </div>
-
-    <nav class="hud-tab-strip" aria-label="演示功能模块切换">
-      <button
-        v-for="tab in DEMO_TABS"
-        :key="tab.id"
-        type="button"
-        class="hud-tab-btn"
-        :class="{ 'is-active': store.activeTab === tab.id }"
-        @click="store.setActiveTab(tab.id)"
-      >
-        {{ tab.label }}
-        <span
-          v-if="tab.id === 'safety' && store.hasActiveAlert"
-          class="hud-tab-dot"
-        />
-      </button>
-    </nav>
 
     <div class="hud-dock-body">
       <component :is="activePanel" />

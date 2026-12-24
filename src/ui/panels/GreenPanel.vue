@@ -1,7 +1,10 @@
 <script setup lang="ts">
+import { inject } from 'vue';
+import { mapViewer } from '@/modules/interaction/villaFloors';
 import { useHouseStore } from '@/store/useHouseStore';
 import { getScoreBadgeClass } from '@/ui/labels';
 
+const viewer=inject(mapViewer,()=>null);
 const store = useHouseStore();
 </script>
 
@@ -29,7 +32,12 @@ const store = useHouseStore();
       </div>
 
       <div class="hud-toggle-row">
-        <span>雨水收集与回用</span>
+        <span>模拟降雨</span>
+        <button type="button" class="hud-switch" role="switch" aria-label="模拟降雨" :aria-checked="store.green.raining"
+          :class="{'is-on':store.green.raining}" @click="store.green.raining=!store.green.raining"/>
+      </div>
+      <div class="hud-toggle-row">
+        <span>储水滴灌</span>
         <button
           type="button"
           class="hud-switch"
@@ -55,6 +63,20 @@ const store = useHouseStore();
       </div>
     </div>
 
+    <div class="hud-section water">
+      <div class="hud-section-head">雨水蓄水池 <b>{{ store.green.tankLitres.toFixed(2) }} / {{ store.green.tankCapacity }} L</b></div>
+      <div class="hud-progress-track"><div class="hud-progress-fill" :style="{width:100*store.green.tankLitres/store.green.tankCapacity+'%',background:'#61dafa'}"/></div>
+      <small>收集 {{ store.green.collectionRate }} · 滴灌 {{ store.green.irrigationRate }} L/min</small>
+      <small>{{ store.green.overflowRate?'溢流至雨水花园 · '+store.green.overflowRate+' L/min':store.green.rainwaterRecycleActive&&!store.green.irrigationRate?'无水 · 滴灌暂停':'累计回用 '+store.green.waterSavedLiters.toFixed(2)+' L' }}</small>
+      <button class="hud-btn" :class="{'is-primary':store.green.fastIrrigation&&!store.green.raining}"
+        :aria-pressed="store.green.fastIrrigation" :disabled="store.green.raining"
+        @click="store.green.fastIrrigation=!store.green.fastIrrigation">{{store.green.raining?'停雨后可快进':store.green.fastIrrigation?'灌溉演示 ×60 · 恢复原速':'灌溉演示快进 ×60'}}</button>
+      <div class="views">
+        <button class="hud-btn" @click="viewer()?.inspectSite('gutter')">屋面沟</button>
+        <button class="hud-btn" @click="viewer()?.inspectSite('water')">落水管</button>
+        <button class="hud-btn" @click="viewer()?.inspectSite('tank')">蓄水池</button>
+      </div>
+    </div>
     <div class="hud-section">
       <div class="hud-section-head">
         <span>能源与节水实时统计</span>
@@ -98,6 +120,10 @@ const store = useHouseStore();
 </template>
 
 <style scoped>
+.water b {color:#7de1fa;font-variant-numeric:tabular-nums}
+.water small{font-size:12px;color:#bed7e7}
+.views{display:grid;gap:5px;grid-template-columns:repeat(3,1fr)}
+.views button{padding:6px 1px}
 .green-panel {
   display: flex;
   flex-direction: column;

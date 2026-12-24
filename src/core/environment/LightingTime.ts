@@ -12,7 +12,25 @@ export class LightingTime {
   private elapsed=0;
   private duration=0;
 
-  sample(state:HouseState,delta:number,reducedMotion:boolean) {
+  private presented=NaN;
+  private sinceSample=0;
+
+  sample(state:HouseState,delta:number,reducedMotion:boolean,smooth=false) {
+    const eased=this.advance(state,delta,reducedMotion);
+    const next=eased.comfort.sunHour;
+    this.sinceSample+=delta;
+    // Keep the sun, window lighting and corresponding shadow map together.
+    // A drag must not force an extra villa-wide depth pass on every camera frame.
+    const settled=next===state.comfort.sunHour;
+    if (!smooth || settled || !Number.isFinite(this.presented) || this.sinceSample>=1/24) {
+      if (settled || next!==this.presented) this.sinceSample=0;
+      this.presented=next;
+      return eased;
+    }
+    return {...state,comfort:{...state.comfort,sunHour:this.presented}};
+  }
+
+  private advance(state:HouseState,delta:number,reducedMotion:boolean) {
     const hour=state.comfort.sunHour;
     if(reducedMotion || state.smart.sceneMode!=='home' || !Number.isFinite(this.current)) {
       this.current=this.target=hour;
@@ -36,7 +54,7 @@ export class LightingTime {
     return {...state,comfort:{...state.comfort,sunHour:this.current}};
   }
 
-  reset() {this.current=NaN;}
+  reset() {this.current=this.presented=NaN;this.sinceSample=0;}
 }
 
 function shortestArc(hours:number) {

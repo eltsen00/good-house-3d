@@ -18,6 +18,10 @@ export class LivingCurtains {
     );
     if (!(cloth instanceof Mesh) || (!source && !cloth.visible)) return;
     const fabric = (cloth.material as MeshStandardMaterial).clone();
+    const tints:Record<string,number>={ '3F_Master':0x819abd,'3F_Guest':0xffbdb1,
+      '2F_A':0xbac4ab,'2F_B':0xb8a58e,'2F_C':0xf7d28c,'1F_Senior':0xb3c8ae };
+    const hue=source&&tints[source.name.replace('Curtain_Bedroom_','')];
+    if(hue)fabric.color.setHex(hue);
     fabric.side = fabric.shadowSide = DoubleSide;
     fabric.userData.blackout = true;
     if (!source) cloth.visible = false;

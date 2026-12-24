@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { inject } from 'vue';
+import { mapViewer } from '@/modules/interaction/villaFloors';
+import LightControls from './LightControls.vue';
 import { computed } from 'vue';
 import {
   getColorTempGradientCss,
@@ -14,6 +17,7 @@ import {
 
 import { useVillaDevices } from '@/modules/interaction/VillaDevices';
 
+const viewer=inject(mapViewer,()=>null);
 const devices = useVillaDevices();
 const store = useHouseStore();
 
@@ -44,7 +48,7 @@ function handleCurtainInput(event: Event): void {
   <div class="smart-panel">
     <div class="hud-section">
       <div class="hud-section-head">
-        <span>一键多设备场景联动</span>
+        <span>全屋场景</span>
         <span class="hud-badge" :class="getScoreBadgeClass(store.scores.smart)">
           智慧 {{ store.scores.smart }} 分
         </span>
@@ -52,7 +56,7 @@ function handleCurtainInput(event: Event): void {
       <div class="hud-btn-grid-2">
         <button
           v-for="mode in SCENE_MODES"
-          :key="mode.id"
+          :key="mode.id" :aria-pressed="store.smart.sceneMode===mode.id" :disabled="store.hasActiveAlert && store.smart.sceneMode==='emergency'"
           type="button"
           class="hud-btn"
           :class="{
@@ -66,20 +70,35 @@ function handleCurtainInput(event: Event): void {
       </div>
     </div>
 
+    <button class="hud-btn" @click="viewer()?.inspectSite('switch')">查看客厅墙壁开关 ↗</button>
+    <LightControls/>
+    <section class="hud-section">
+      <div class="hud-section-head">家庭提醒与晾晒</div>
+      <div class="hud-btn-grid-2">
+        <button class="hud-btn is-primary" :disabled="devices.meal" @click="devices.meal=true">{{ devices.meal?'已通知全屋':'通知开饭' }}</button>
+        <button class="hud-btn" :aria-pressed="devices.muted" @click="devices.muted=!devices.muted">{{ devices.muted?'开启铃声':'静音提醒' }}</button>
+      </div>
+      <div class="hud-btn-grid-2">
+        <button v-for="(label,i) in ['庭院','西阳台','南阳台','屋顶']" :key="label" class="hud-btn"
+          :aria-pressed="!!devices.open['Drying_'+(i+1)]" @click="devices.open['Drying_'+(i+1)]=!devices.open['Drying_'+(i+1)]">
+          {{ label }} · {{ devices.open['Drying_'+(i+1)]?'收起':'展开' }}晾衣架
+        </button>
+      </div>
+    </section>
     <div class="hud-section">
       <div class="hud-section-head">
         <span>全屋单设备精细控制</span>
       </div>
 
       <div class="hud-toggle-row">
-        <span>客厅智能照明</span>
+        <span>客厅智能照明 · {{ store.smart.sceneMode==='emergency'?'应急':store.smart.livingManual?'手动':'自动' }}</span>
         <button
           type="button"
           class="hud-switch"
           :class="{ 'is-on': store.smart.livingLightOn }"
           role="switch"
           :aria-checked="store.smart.livingLightOn"
-          aria-label="客厅智能照明开关"
+          aria-label="客厅智能照明开关" :disabled="store.smart.sceneMode==='emergency'"
           @click="store.toggleLivingLight()"
         />
       </div>

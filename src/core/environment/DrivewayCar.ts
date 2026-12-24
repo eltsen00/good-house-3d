@@ -50,7 +50,7 @@ export function drivewayCar(house:Object3D,parent:Group) {
   if (!source?.visible) return ()=>{};
   const car = new Group();
   car.name = 'Core_DrivewayCar';
-  car.position.set(-5.97,.09,9.92);
+  car.position.set(-5.97,.09+source.position.y,9.92);
   const batches = new Map<MeshStandardMaterial,BufferGeometry[]>();
   function finish(color:number,metalness:number,roughness:number) {
     const m=new MeshStandardMaterial({color,metalness,roughness,side:DoubleSide});

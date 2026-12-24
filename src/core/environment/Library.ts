@@ -8,9 +8,9 @@ import { cabinetOffset,tvX } from './MediaWall';
 
 const levels=[.132,.521,.91,1.299,1.688];
 
-export function library(root:Object3D,parent:Group,undo:Undo){
+export function library(root:Object3D,parent:Group,undo:Undo,shared?:ReturnType<typeof bindings>){
   if(!root.getObjectByName('Bedroom_2F_C_Suite') || typeof document==='undefined')return;
-  const book=bindings(undo),rand=randomSequence(2106);
+  const book=shared??bindings(undo),rand=randomSequence(2106);
   const finish=(color:number,metalness=0,roughness=.65)=>{
     const mat=new MeshStandardMaterial({color,metalness,roughness});
     undo.push(()=>mat.dispose());

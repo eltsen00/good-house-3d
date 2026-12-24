@@ -1,5 +1,6 @@
+import { circuit, lightLevel } from '../../store/lightingPolicy';
 import type { InteriorDetail } from './InteriorDetail';
-import { BackSide, DoubleSide, Box3, CylinderGeometry, Group, MathUtils, Mesh, MeshStandardMaterial, PointLight, ShaderChunk, SkinnedMesh, SphereGeometry, SpotLight, Vector3, Vector4 } from 'three';
+import { BoxGeometry, BackSide, DoubleSide, Box3, CylinderGeometry, Group, MathUtils, Mesh, MeshStandardMaterial, PointLight, ShaderChunk, SkinnedMesh, SphereGeometry, SpotLight, Vector3, Vector4 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Object3D, Scene } from 'three';
 import type { FeatureModule, HouseState } from '../../types/houseState';
@@ -42,11 +43,14 @@ const localLighting = /* glsl */ `
   uniform vec4 tableBounds;
   uniform vec4 sofaBounds;
   uniform float upperPower;
+  uniform vec4 halls;
   uniform vec4 roomPower;
+  uniform float readingPower;
+  uniform float deskPower;
   uniform float livingPower;
   uniform int remoteCount;
-  uniform vec3 remoteCentres[6];
-  uniform vec4 remoteBounds[6];
+  uniform vec4 remoteCentres[9];
+  uniform vec4 remoteBounds[9];
 
   // The fixtures share the room's distance volume for short shadow rays.
   float fixtureLight(vec3 p, vec3 n, vec3 lamp, vec3 axis) {
@@ -96,6 +100,13 @@ const indirect = /* glsl */ `
       // static occlusion for horizontal surfaces and soften vertical seams.
       visibility = mix(.77-.34*abs(n.y),1.,villaVisibility(p,n));
     }
+    // The GLB distance field still contains the old laundry island.
+    // Blend out only that footprint and anchor the relocated units.
+    if(p.y>6.93 && p.y<7.01 && n.y>.8 && p.x< -1.1 && p.z>1.) {
+      visibility=mix(1.,visibility,floorVisibility(p.xz,vec4(-3.09,3.60,1.42,.76),.32));
+      visibility*=mix(.46,1.,floorVisibility(p.xz,vec4(-3.71,2.73,.415,1.088),.19));
+      visibility*=mix(.57,1.,floorVisibility(p.xz,vec4(-5.53,4.77,.89,.36),.21));
+    }
     if (p.y<.16 && n.y>.8) {
       // Integrate broad overhead occlusion under the live furniture bounds.
       // Depth-based contact adds detail at the feet and individual legs.
@@ -105,8 +116,6 @@ const indirect = /* glsl */ `
       visibility *= 1. - min(.7, .55*feet + .4*groundContact(p,villaContacts[2],.42));
     }
     #ifdef VILLA_OPAL
-      float floorY = p.y<3.6 ? 0. : (p.y<6.9 ? 3.6 : 6.9);
-      if (villaSleep>.5 && length(totalEmissiveRadiance)<1. && (p.y-floorY>1.85 || p.z>-.9)) totalEmissiveRadiance = vec3(0.);
       if (p.y<3.34 && p.x>2.1 && p.z>-.78) totalEmissiveRadiance = 2.2*villaTint*livingPower;
     #endif
     // Restrict sky irradiance to the indirect component. No painted pools
@@ -153,13 +162,13 @@ const indirect = /* glsl */ `
     // A manually switched or emergency bedroom remains lit from the
     // corridor. Reuse the distance field instead of another shadow map.
     for (int i=0; i<remoteCount; ++i) {
-      vec3 lamp = remoteCentres[i];
+      vec3 lamp = remoteCentres[i].xyz;
       vec4 b = remoteBounds[i];
       if (p.y>lamp.y+.20 || p.y<lamp.y-3.05 ||
           p.x<b.x || p.z<b.y || p.x>b.z || p.z>b.w) continue;
-      if (p.y<3.34 && p.x<2.22 && p.z< -2.50) continue; // adjoining bathroom
+      if (p.y<3.34 && lamp.x>2.22 && p.x<2.22 && p.z< -2.50) continue; // adjoining bathroom
       float pool = 5.6*downlight(p,n,lamp)+.14*visibility;
-      reflectedLight.directDiffuse += diffuseColor.rgb*(1.-metalnessFactor)*villaTint*pool;
+      reflectedLight.directDiffuse += diffuseColor.rgb*(1.-metalnessFactor)*mix(vec3(1.,.58,.26),villaTint,remoteCentres[i].w)*pool*remoteCentres[i].w;
     }
     // The range hood has its own switched emitter. Only the cabinet strip
     // follows the kitchen circuit.
@@ -177,24 +186,46 @@ const indirect = /* glsl */ `
       reflectedLight.directDiffuse += diffuseColor.rgb*(1.-metalnessFactor) *
         vec3(.92,.94,1.)*upperPower*(garage*3.1+.08*visibility);
     }
-    if (upperPower>0. && p.x> -2.41 && p.x<.01 && p.z< -1.45 && p.z> -5.02) {
+    if (halls.x>0. && p.y<3.3 && p.z<.2 && p.z> -2.49 && p.x>-.1 && p.x<2.21) {
+      reflectedLight.directDiffuse+=diffuseColor.rgb * vec3(1.,.64,.32)*halls.x*
+        (downlight(p,n,vec3(1.15,3.12,-1.48))*4.+.09*visibility);
+    }
+    if (halls.w>0. && p.x> -2.41 && p.x<.01 && p.z< -1.45 && p.z> -5.02) {
       // Paired wall-mounted luminaires above each stair landing.
       float landing = p.y<4.09 ? 2.29 : (p.y<7.54 ? 5.89 : 9.19);
       vec3 axis = vec3(0.,0.,-1.);
       float spill = fixtureLight(p,n,vec3(-2.05,landing,-4.79),axis)
                   + fixtureLight(p,n,vec3(-.37,landing,-4.79),axis);
       reflectedLight.directDiffuse += diffuseColor.rgb*(1.-metalnessFactor) *
-        vec3(1.,.74,.44)*upperPower*.72*spill;
+        vec3(1.,.74,.44)*halls.w*.72*spill;
     }
     if (upperPower>0. && p.y>3.6 && p.y<6.63 && p.x< -1.5 && p.z>2.5) {
       float desk = downlight(p,n,vec3(-4.48,5.91,4.37));
       reflectedLight.directDiffuse += diffuseColor.rgb*(1.-metalnessFactor) *
         vec3(1.,.78,.52)*upperPower*desk*1.68*smoothstep(2.5,3.7,p.z);
     }
+    // The articulated shade points down and towards the drawing board.
+    if(deskPower>0. && p.y>4.43 && p.y<4.86 && p.z>4.15 && p.x< -3.4 && p.x> -4.94){
+      vec3 toBulb=vec3(-4.089,4.813,4.738)-p;
+      float d2=dot(toBulb,toBulb);
+      vec3 ray=toBulb*inversesqrt(max(d2,.0001));
+      float beam=smoothstep(.53,.93,dot(ray,vec3(.352,.889,.294)));
+      float light=beam*max(dot(n,ray),0.)*(1.-smoothstep(.24,.54,d2))/(.12+d2);
+      reflectedLight.directDiffuse+=diffuseColor.rgb*(1.-metalnessFactor)*vec3(1.,.82,.58)*light*deskPower*.58;
+    }
+    // Keep the study on its own circuit, including the glass sitting area.
+    // Both fittings share the existing distance field and shader program.
+    if(readingPower>0. && p.y>6.91 && p.x>3.45 && p.z<4.16) {
+      vec3 centre = p.z<0. ? vec3(5.37,9.70,-2.45) : vec3(5.38,9.50,2.22);
+      float glow = 6.8*downlight(p,n,centre) + .23*visibility;
+      if(n.y<-.2 && p.y>9.49)glow += .44/(1.+dot(p.xz-centre.xz,p.xz-centre.xz));
+      reflectedLight.directDiffuse += diffuseColor.rgb*(1.-metalnessFactor)*villaTint*glow*readingPower;
+    }
     float lounge = p.y<6.9 ? roomPower.x : roomPower.y;
-    if ((upperPower>0. || lounge>0.) && p.y>3.6 && p.z>-.32 && p.z<4.) {
+    float corridor=p.y<6.9 ? halls.y : halls.z;
+    if ((corridor>0. || lounge>0.) && p.y>3.6 && p.z>-.32 && p.z<4.) {
       float height = p.y<6.9 ? 6.43 : 9.73;
-      float light = p.x<5.55 ? upperPower*galleryLight(p,n,height) : 0.;
+      float light = p.x<5.55 ? corridor*galleryLight(p,n,height) : 0.;
       if (roomPower.w>0. && lounge>0.) {
         vec3 lamp = p.y<6.9 ? vec3(3.85,6.35,1.88) : vec3(.60,9.52,1.68);
         light += lounge*3.6*downlight(p,n,lamp);
@@ -230,19 +261,25 @@ export class VillaLighting implements FeatureModule {
   private resident?: Object3D;
   private readonly nearbyWindows = new Set<SpotLight>();
   private readonly residentCentre = new Vector3();
+  private readonly halls=new Vector4(0,0,0,0);
+  private readonly levels=new Map<string,number>();
+  private readonly auxiliary=new Map<MeshStandardMaterial,string>();
+  private switchLed?:MeshStandardMaterial;
   private readonly upperPower = { value: 0 };
+  private readonly deskPower = {value:0};
+  private readonly readingPower = {value:0};
   private readonly roomPower = new Vector4(0,0,-1,0);
   private readonly bedroomLights = new Map<string,{ centre: Vector3; bounds: Box3 }>();
   private readonly remoteCount = { value: 0 };
-  private readonly remoteCentres = Array.from({length:6},()=>new Vector3());
-  private readonly remoteBounds = Array.from({length:6},()=>new Vector4());
+  private readonly remoteCentres = Array.from({length:9},()=>new Vector4());
+  private readonly remoteBounds = Array.from({length:9},()=>new Vector4());
   private readonly bathShades = new Map<string,{ source: MeshStandardMaterial; copy: MeshStandardMaterial }>();
   private readonly bedroomShades = new Map<string,{ source: MeshStandardMaterial; copy: MeshStandardMaterial }>();
   private readonly rails=['living','Curtain_Bedroom_1F_Senior','Curtain_Bedroom_2F_A',
     'Curtain_Bedroom_2F_B','Curtain_Bedroom_2F_C','Curtain_Bedroom_3F_Master',
     'Curtain_Bedroom_3F_Guest','Study_Drape','Curtain_Floor_02','Curtain_Floor_03'];
   private readonly drapeOpen=new Float32Array(10).fill(1);
-  constructor(private readonly devices?: VillaDevices,private readonly interior?:Pick<InteriorDetail,'openness'>) {}
+  constructor(private readonly devices?: VillaDevices,private readonly interior?:Pick<InteriorDetail,'openness'>,private readonly compact=false) {}
 
   private diningGlass?: MeshStandardMaterial;
 
@@ -316,7 +353,53 @@ export class VillaLighting implements FeatureModule {
         this.restore.push(()=>{node.material=source;copy.dispose();});
       });
     };
-    for (const bath of bathCeilings) isolate('Bath_Vanity_'+bath.name, this.bathShades);
+    for (const bath of bathCeilings) {
+      const key='Bath_Vanity_'+bath.name;
+      isolate(key, this.bathShades);
+      const [x,y,z]=bath.room;
+      const width=bath.name==='East'?4.5:2.18;
+      this.bedroomLights.set(key,{centre:new Vector3(x,bath.y-.06,z),bounds:new Box3().setFromCenterAndSize(new Vector3(x,y+1.5,z),new Vector3(width,3,2.92))});
+    }
+    const circuits:Record<string,string>={
+      Entry_Joinery:'hall1',Gallery_2:'hall2',Gallery_3:'hall3',Mount_Gallery_2:'hall2',Mount_Gallery_3:'hall3',
+      Kitchen_Millwork:'Light_Kitchen',Living_Joinery:'Light_LivingRoom',Mount_Living:'Light_LivingRoom',
+      Stair_Enclosure_1:'stairs',Stair_Enclosure_2:'stairs',Stair_Enclosure_3:'stairs',
+      Light_Garage:'garage',Bath_Vanity_West:'Bath_Vanity_East'
+    };
+    root.traverse(node=>{
+      if(!(node instanceof Mesh)||node.material.name!=='Bedroom opal') return;
+      const key=circuits[node.name]??circuits[node.parent?.name??''];
+      if(!key)return;
+      const source=node.material as MeshStandardMaterial;
+      const copy=source.clone();
+      copy.onBeforeCompile=source.onBeforeCompile;
+      copy.customProgramCacheKey=source.customProgramCacheKey;
+      this.auxiliary.set(copy,key);
+      node.material=copy;
+      this.restore.push(()=>{node.material=source;copy.dispose();});
+    });
+    const mount=new Group();
+    mount.name='Living_Wall_Switch';
+    mount.position.set(2.32,1.23,-.521);
+    const plate=(w:number,h:number,z:number,y:number,color:number)=>{
+      const mesh=new Mesh(new BoxGeometry(w,h,.012),new MeshStandardMaterial({color,roughness:.42}));
+      mesh.position.set(0,y,z);
+      mount.add(mesh);
+      this.restore.push(()=>{mesh.geometry.dispose();mesh.material.dispose();});
+      return mesh.material;
+    };
+    plate(.139,.151,0,0,0x343c40);
+    plate(.117,.125,.012,0,0xe5dfd2);
+    this.switchLed=plate(.046,.009,.024,.036,0x274645);
+    this.switchLed.emissive.setHex(0x55ffb0);
+    root.add(mount);
+    this.restore.push(()=>mount.removeFromParent());
+    const guide=new Mesh(new CylinderGeometry(.112,.112,.046,24),this.diffuser.clone());
+    guide.position.set(1.15,3.19,-1.48);
+    guide.name='Lobby_Downlight';
+    this.auxiliary.set(guide.material,'hall1');
+    root.add(guide);
+    this.restore.push(()=>{guide.removeFromParent();guide.geometry.dispose();guide.material.dispose();});
     root.traverse(room => {
       const centre = room.userData.bedroomLights;
       if (!Array.isArray(centre) || !Array.isArray(room.userData.bedroomBounds)) return;
@@ -393,7 +476,7 @@ export class VillaLighting implements FeatureModule {
     sky.target.position.fromArray(openings[room].to);
     this.windows.set(room, sky);
     sky.castShadow = true;
-    sky.shadow.mapSize.setScalar(1024);
+    sky.shadow.mapSize.setScalar(this.compact ? 512 : 1024);
     sky.shadow.camera.near = .12;
     sky.shadow.normalBias = .012;
     sky.shadow.bias = -.00008;
@@ -418,7 +501,7 @@ export class VillaLighting implements FeatureModule {
       if ('position' in fixture) light.position.fromArray(fixture.position);
       const shadow = light.shadow = original.clone();
       light.castShadow = true;
-      shadow.mapSize.setScalar(fixture.size);
+      shadow.mapSize.setScalar(this.compact ? Math.min(fixture.size, 256) : fixture.size);
       // Ignore the lamp's own globes and support in its proxy point shadow.
       // The dining bar ends <0.36 m above the point, flowers start >0.48 m below.
       shadow.camera.near = i === 0 ? .85 : i === 2 ? .44 : .1;
@@ -512,7 +595,10 @@ export class VillaLighting implements FeatureModule {
         shader.uniforms.drapeOpen = { value:this.drapeOpen };
         shader.uniforms.tableBounds = { value: this.table };
         shader.uniforms.sofaBounds = { value: this.sofa };
+        shader.uniforms.halls={value:this.halls};
         shader.uniforms.upperPower = this.upperPower;
+        shader.uniforms.readingPower=this.readingPower;
+        shader.uniforms.deskPower=this.deskPower;
         shader.uniforms.roomPower = { value:this.roomPower };
         shader.uniforms.livingPower = this.livingPower;
         shader.uniforms.remoteCount = this.remoteCount;
@@ -541,10 +627,6 @@ export class VillaLighting implements FeatureModule {
 
   update(delta: number, state: HouseState): void {
     const day = daylightAt(state.comfort.sunHour);
-    const automatic = state.smart.sceneMode === 'home'
-      ? 1 - MathUtils.smoothstep(day, .06, .52) : 1;
-    // BedroomLighting writes fresh base levels for both lamps and shades each frame.
-    for (const shade of this.shades) shade.emissiveIntensity *= automatic;
     // A stationary camera turn does not move the casters. Only sample idle
     // breathing occasionally. Switches, cabinet motion and pose changes
     // invalidate the relevant maps immediately, independently of this clock.
@@ -554,7 +636,7 @@ export class VillaLighting implements FeatureModule {
     const changed = following !== this.following || this.lastPose !== pose || visible !== this.residentVisible;
     this.lastPose = pose;
     this.residentVisible = visible;
-    const interval = pose === 'Idle' ? 1 / 6 : (this.smooth ? 1 / 20 : 1 / 30);
+    const interval = pose === 'Idle' ? (this.smooth ? 1/4 : 1/6) : (this.smooth ? 1 / 20 : 1 / 30);
     this.elapsed += delta;
     const animate = changed || this.elapsed >= interval - 1e-6;
     if (animate) this.elapsed = changed ? 0 : this.elapsed % interval;
@@ -564,40 +646,59 @@ export class VillaLighting implements FeatureModule {
     }
     this.following = following;
     const mode = state.smart.sceneMode;
-    const manual = mode === 'emergency' ? undefined : this.devices?.lamps;
-    const family = manual?.Core_Family_Ceiling;
-    const multi = manual?.Light_MultiFunction;
-    const kitchen = manual?.Light_Kitchen;
-    const dining = manual?.Light_Dining;
-    for (const shade of this.shades) {
-      const on = shade.name === 'Light_Kitchen_glow' ? kitchen :
-        shade.name === 'Light_Dining_glow' ? dining : shade.name === 'Light_MultiFunction_glow' ? multi : undefined;
-      if (on !== undefined) shade.emissiveIntensity = on ? 2.6 : 0;
-    }
-    let occupied: boolean | undefined;
-    const main = this.lamps[4]?.light;
-    let activeKey: string | undefined;
-    this.remoteCount.value = 0;
-    for (const [key,{ centre,bounds }] of this.bedroomLights) {
-      const on = manual?.[key];
-      const inside = main?.userData.occupiedFixture === key;
-      if (inside) {
-        activeKey = key;
-        occupied = on;
-      } else if ((on || mode==='emergency') && this.remoteCount.value<this.remoteCentres.length) {
-        const i = this.remoteCount.value++;
-        this.remoteCentres[i]!.copy(centre);
+    const d=this.devices??{lamps:{}};
+    // Standalone viewers without a navigation controller use the eye as their occupant.
+    const eye=this.lamps[4]?.light.userData.occupiedFixture;
+    if(this.devices && this.devices.walking===undefined) this.devices.occupiedBedroom=eye;
+    const power=(key:string)=>{
+      const desired=lightLevel(key,d,state);
+      const previous=this.levels.get(key)??desired;
+      const automatic=mode!=='emergency' && mode!=='away' && this.devices?.walking && this.devices.lamps[circuit(key)]==null;
+      const dim=state.smart.period==='late'||mode==='sleep';
+      const value=automatic && dim && key.startsWith('Bath_')
+        ?previous+MathUtils.clamp(desired-previous,-delta*.5,delta*.75)
+        :automatic && dim ? Math.max(desired,previous-delta*1.5) : desired;
+      this.levels.set(key,value);
+      return value;
+    };
+    const family=power('Core_Family_Ceiling'),multi=power('Light_MultiFunction');
+    const kitchen=power('Light_Kitchen'),dining=power('Light_Dining');
+    this.readingPower.value=power('Light_Reading');
+    this.deskPower.value=power('Light_StudyDesk');
+    const level=power('garage');
+    for(const shade of this.shades)if(shade.name==='Bedroom opal')shade.emissiveIntensity=level*2.1;
+    this.halls.set(power('hall1'),power('hall2'),power('hall3'),power('stairs'));
+    const main=this.lamps[4]?.light;
+    let occupied=0;
+    this.remoteCount.value=0;
+    for(const [key,{centre,bounds}] of this.bedroomLights){
+      const bath=key.startsWith('Bath_');
+      if(bath && !this.bathShades.has(key) && eye!==key)continue;
+      const amount=bath && this.devices?.walking===undefined && mode!=='emergency' ?
+        Number(eye===key && mode==='home' && day<.18):power(key);
+      if(main?.userData.occupiedFixture===key) occupied=amount;
+      else if(amount>0 && this.remoteCount.value<this.remoteCentres.length){
+        const i=this.remoteCount.value++;
+        this.remoteCentres[i]!.set(centre.x,centre.y,centre.z,amount);
         this.remoteBounds[i]!.set(bounds.min.x,bounds.min.z,bounds.max.x,bounds.max.z);
       }
-      const shade = this.bedroomShades.get(key);
-      if (shade) shade.copy.emissiveIntensity = on != null ? (on ? 2.1 : 0)
-        : inside || mode==='emergency' ? shade.source.emissiveIntensity : 0;
+      const shade=this.bedroomShades.get(key)??this.bathShades.get(key);
+      if(shade) {
+        shade.copy.emissiveIntensity=2.1*amount;
+        shade.copy.emissive.setHex(amount<1?0xffb46e:0xffedd0);
+      }
     }
-    if (this.devices && this.devices.occupiedBedroom !== activeKey) this.devices.occupiedBedroom = activeKey;
-    for (const [key,shade] of this.bathShades) {
-      const lit = main && main.intensity>0 && main.userData.occupiedFixture===key;
-      shade.copy.emissiveIntensity = lit ? shade.source.emissiveIntensity : 0;
+    for(const shade of this.shades){
+      if(shade.name==='Light_Kitchen_glow')shade.emissiveIntensity=kitchen*2.6;
+      if(shade.name==='Light_MultiFunction_glow')shade.emissiveIntensity=multi*2.6;
+      if(shade.name==='Light_Dining_glow')shade.emissiveIntensity=dining*2.6;
     }
+    for(const [shade,key] of this.auxiliary) {
+      const amount=key==='Light_LivingRoom'?Number(state.smart.livingLightOn):this.levels.get(key)??0;
+      shade.emissiveIntensity=amount*2.2;
+      shade.emissive.setHex(amount<1?0xffb46e:0xffebcc);
+    }
+    if(this.switchLed)this.switchLed.emissiveIntensity=state.smart.livingLightOn?1.6:0;
     const target=Number(state.smart.livingLightOn);
     const previous=this.livingPower.value;
     // Bypass fading on initial load and safety / away transitions.
@@ -612,9 +713,8 @@ export class VillaLighting implements FeatureModule {
     }
     const daylight = day * (.12+.88*this.drapeOpen[0]!);
     const night = day <= .34 || mode === 'emergency';
-    const level = mode === 'home' ? 1-MathUtils.smoothstep(day,.035,.34) : Number(mode === 'emergency');
     this.upperPower.value = level;
-    this.roomPower.set(family == null ? level : +family, multi == null ? level : +multi, kitchen == null ? -1 : +kitchen, +!night);
+    this.roomPower.set(family,multi,kitchen, +!night);
     this.diffuser.emissiveIntensity = 3.1*this.roomPower.x;
     this.studyShade.emissiveIntensity = 2.6*level;
     for (const [room, sky] of this.windows) {
@@ -654,12 +754,21 @@ export class VillaLighting implements FeatureModule {
     this.lamps.forEach((lamp, i) => {
       const { light, previous } = lamp;
       if(i===0) light.intensity=9.4*fixtures[0].power*this.livingPower.value;
-      else if (i===2 && dining != null) light.intensity = +dining * 2.85 * fixtures[i].power;
-      else if (i===3 && kitchen != null) light.intensity = +kitchen * 8.6 * fixtures[i].power;
-      else if (i>=4 && occupied != null && !main?.userData.prepareRoom) light.intensity = +occupied*(i===4 ? 7.8 : 1.1)*fixtures[i]!.power;
-      else if (i === 5 && light.distance > 4) light.intensity *= fixtures[4].power*automatic;
-      else light.intensity *= fixtures[i]!.power*automatic;
+      else if (i===1) light.intensity=this.halls.x*5.9*fixtures[1].power;
+      else if (i===2) light.intensity=dining*2.85*fixtures[2].power;
+      else if (i===3) light.intensity=kitchen*8.6*fixtures[3].power;
+      else if(!this.devices)light.intensity*=fixtures[i===5&&light.distance>4?4:i]!.power*(mode==='sleep'?1:level);
+      else {
+        const bath=main?.userData.occupiedFixture?.startsWith('Bath_');
+        light.intensity=occupied*(bath?(i===6?0:2.85):i===4?7.8:1.1)*fixtures[bath?4:i]!.power;
+        if(occupied<1)light.color.setHex(0xffb56b);
+        else if(i===6)light.color.setHex(0xffbc7b);
+      }
       if (i === 2 && this.diningGlass) this.diningGlass.emissiveIntensity = light.intensity;
+      if(i===5 && light.shadow.camera.far!==light.distance){
+        light.shadow.camera.far=light.distance;
+        light.shadow.camera.updateProjectionMatrix();
+      }
       const active = light.intensity > 0;
       // Refresh only lit volumes that the resident can reach. Refresh once
       // more on leaving a volume to clear the character's last shadow.
@@ -703,6 +812,7 @@ export class VillaLighting implements FeatureModule {
   reset(): void {
     this.elapsed = 0;
     this.livingPower.value=NaN;
+    this.levels.clear();
     this.upperPower.value = this.diffuser.emissiveIntensity = this.studyShade.emissiveIntensity = 0;
     if (this.diningGlass) this.diningGlass.emissiveIntensity = 0;
     for (const lamp of this.lamps) lamp.active = lamp.prepared = false;
@@ -716,6 +826,7 @@ export class VillaLighting implements FeatureModule {
     this.lastPose = undefined;
     this.restore.length = this.lamps.length = 0;
     this.shades.clear();
+    this.levels.clear();this.auxiliary.clear();
     this.bedroomLights.clear();
     this.bedroomShades.clear();
     this.bathShades.clear();
