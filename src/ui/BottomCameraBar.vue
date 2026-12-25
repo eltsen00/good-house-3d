@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import { useVillaDevices } from '@/modules/interaction/VillaDevices';
 import { useHouseStore } from '@/store/useHouseStore';
 import type { PresetCameraId } from '@/types/houseState';
 import { PRESET_CAMERAS } from '@/ui/labels';
 
 const store = useHouseStore();
+const devices = useVillaDevices();
 
 function releaseFocus(event: MouseEvent): void {
   const button = event.currentTarget as HTMLButtonElement | null;
@@ -16,6 +18,7 @@ function selectCamera(cameraId: PresetCameraId, event: MouseEvent): void {
 }
 
 function handleResetAll(event: MouseEvent): void {
+  devices.resetVilla();
   store.resetAll();
   releaseFocus(event);
 }

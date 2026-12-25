@@ -1,88 +1,283 @@
 <script setup lang="ts">
+import { computed } from 'vue';
+import { useVillaDevices } from '@/modules/interaction/VillaDevices';
+import {
+  computePowerBreakdown,
+  type PowerBreakdown,
+} from '@/store/simulationEngine';
 import { useHouseStore } from '@/store/useHouseStore';
 import { getScoreBadgeClass } from '@/ui/labels';
+import { collectVillaEnergyContext } from '@/ui/villaControlCatalog';
 
 const store = useHouseStore();
+const devices = useVillaDevices();
+
+const powerBreakdown = computed<PowerBreakdown>(() =>
+  computePowerBreakdown(
+    store.$state,
+    collectVillaEnergyContext(devices, store.$state),
+  ),
+);
+
+const savings = computed(() => store.energySavingsSummary);
+
+interface LoadSegment {
+  readonly id: string;
+  readonly label: string;
+  readonly kw: number;
+  readonly pct: number;
+  readonly color: string;
+}
+
+const loadSegments = computed<readonly LoadSegment[]>(() => {
+  const b = powerBreakdown.value;
+  const total = Math.max(0.01, b.totalLoadKw);
+  const raw = [
+    { id: 'base', label: '基础家电', kw: b.baseApplianceKw, color: '#64748b' },
+    { id: 'hvac', label: '空调温控', kw: b.hvacKw, color: '#38bdf8' },
+    { id: 'light', label: '全屋照明', kw: b.lightingKw, color: '#f59e0b' },
+    { id: 'vent', label: '厨卫排风', kw: b.ventilationKw, color: '#a78bfa' },
+  ];
+  return raw.map((item) => ({
+    ...item,
+    pct: Math.round((item.kw / total) * 100),
+  }));
+});
 </script>
 
 <template>
   <div class="green-panel">
     <div class="hud-section">
       <div class="hud-section-head">
-        <span>绿色低碳子系统控制</span>
+        <span>光伏与主动节能控制</span>
         <span class="hud-badge" :class="getScoreBadgeClass(store.scores.green)">
           绿色 {{ store.scores.green }} 分
         </span>
       </div>
 
       <div class="hud-toggle-row">
-        <span>屋顶光伏发电</span>
-        <button
-          type="button"
-          class="hud-switch"
-          :class="{ 'is-on': store.green.solarEnabled }"
-          role="switch"
-          :aria-checked="store.green.solarEnabled"
-          aria-label="屋顶光伏发电开关"
-          @click="store.toggleSolarEnabled()"
-        />
+        <div class="toggle-copy">
+          <span>屋顶光伏发电</span>
+          <small>实时发电抵消电网取电负荷</small>
+        </div>
+        <div class="hud-switch-group">
+          <span
+            class="hud-switch-state"
+            :class="{ 'is-on': store.green.solarEnabled }"
+          >
+            {{ store.green.solarEnabled ? '发电中' : '已停机' }}
+          </span>
+          <button
+            type="button"
+            class="hud-switch"
+            :class="{ 'is-on': store.green.solarEnabled }"
+            role="switch"
+            :aria-checked="store.green.solarEnabled"
+            aria-label="屋顶光伏发电开关"
+            @click="store.toggleSolarEnabled()"
+          />
+        </div>
       </div>
 
       <div class="hud-toggle-row">
-        <span>雨水收集与回用</span>
-        <button
-          type="button"
-          class="hud-switch"
-          :class="{ 'is-on': store.green.rainwaterRecycleActive }"
-          role="switch"
-          :aria-checked="store.green.rainwaterRecycleActive"
-          aria-label="雨水回用循环开关"
-          @click="store.toggleRainwaterRecycleActive()"
-        />
+        <div class="toggle-copy">
+          <span>全屋主动节能模式</span>
+          <small>优化空调设定与待机功耗 (-26%)</small>
+        </div>
+        <div class="hud-switch-group">
+          <span
+            class="hud-switch-state"
+            :class="{ 'is-on': store.green.energySavingMode }"
+          >
+            {{ store.green.energySavingMode ? '已开启' : '已关闭' }}
+          </span>
+          <button
+            type="button"
+            class="hud-switch"
+            :class="{ 'is-on': store.green.energySavingMode }"
+            role="switch"
+            :aria-checked="store.green.energySavingMode"
+            aria-label="全屋节能模式开关"
+            @click="store.toggleEnergySavingMode()"
+          />
+        </div>
+      </div>
+    </div>
+
+    <div
+      class="hud-section rainwater-card"
+      :class="{ 'is-active': store.green.rainwaterRecycleActive }"
+    >
+      <div class="hud-section-head">
+        <span class="rainwater-title">
+          <span
+            class="rainwater-dot"
+            :class="{ 'is-active': store.green.rainwaterRecycleActive }"
+          />
+          庭院雨水收集与回用
+        </span>
+        <span
+          class="hud-badge"
+          :class="store.green.rainwaterRecycleActive ? 'is-water' : ''"
+        >
+          {{ store.green.rainwaterRecycleActive ? '降雨收集·滴灌中' : '装置已关闭' }}
+        </span>
       </div>
 
-      <div class="hud-toggle-row">
-        <span>全屋主动节能模式</span>
+      <div
+        class="hud-segmented rainwater-segmented"
+        role="group"
+        aria-label="雨水回收装置启停控制"
+      >
         <button
           type="button"
-          class="hud-switch"
-          :class="{ 'is-on': store.green.energySavingMode }"
-          role="switch"
-          :aria-checked="store.green.energySavingMode"
-          aria-label="全屋节能模式开关"
-          @click="store.toggleEnergySavingMode()"
-        />
+          class="hud-segmented-btn"
+          :class="{ 'is-active': !store.green.rainwaterRecycleActive }"
+          :aria-pressed="!store.green.rainwaterRecycleActive"
+          @click="store.setRainwaterRecycleActive(false)"
+        >
+          停止回用
+        </button>
+        <button
+          type="button"
+          class="hud-segmented-btn is-water-btn"
+          :class="{ 'is-active': store.green.rainwaterRecycleActive }"
+          :aria-pressed="store.green.rainwaterRecycleActive"
+          @click="store.setRainwaterRecycleActive(true)"
+        >
+          启动收集与滴灌
+        </button>
+      </div>
+
+      <div class="hud-kpi-grid">
+        <div class="hud-kpi-card rainwater-kpi">
+          <div class="hud-kpi-label">实时滴灌累计回用</div>
+          <div class="hud-kpi-value">
+            {{ store.green.waterSavedLiters.toFixed(2)
+            }}<span class="hud-kpi-unit">L</span>
+          </div>
+        </div>
+        <div class="hud-kpi-card rainwater-kpi">
+          <div class="hud-kpi-label">策略日均节水目标</div>
+          <div class="hud-kpi-value">
+            {{ store.estimatedDailyRainwaterLiters
+            }}<span class="hud-kpi-unit">L/天</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="rainwater-flow-hint">
+        {{
+          store.green.rainwaterRecycleActive
+            ? '3D 链路激活：模拟降雨 → 东侧落水管 → 储水箱蓄水 → 菜床滴灌'
+            : '开启后触发 3D 庭院模拟降雨、储水箱液位上升与菜床滴灌动画'
+        }}
       </div>
     </div>
 
     <div class="hud-section">
       <div class="hud-section-head">
-        <span>能源与节水实时统计</span>
+        <span>实时耗能与供电平衡</span>
+        <span
+          class="hud-badge"
+          :class="
+            powerBreakdown.solarSelfSufficiencyPct >= 60
+              ? 'is-ok'
+              : powerBreakdown.solarSelfSufficiencyPct > 0
+                ? 'is-water'
+                : 'is-warn'
+          "
+        >
+          光伏自给 {{ powerBreakdown.solarSelfSufficiencyPct }}%
+        </span>
       </div>
-      <div class="hud-kpi-grid">
-        <div class="hud-kpi-card">
-          <div class="hud-kpi-label">光伏实时功率</div>
-          <div class="hud-kpi-value">
-            {{ store.green.solarPowerKw }}<span class="hud-kpi-unit">kW</span>
+
+      <div class="power-balance-head">
+        <span>全屋实时总负荷</span>
+        <strong>{{ powerBreakdown.totalLoadKw.toFixed(2) }} kW</strong>
+      </div>
+
+      <div class="hud-progress-track" aria-label="光伏实时自给率">
+        <div
+          class="hud-progress-fill power-solar-fill"
+          :style="{ width: `${powerBreakdown.solarSelfSufficiencyPct}%` }"
+        />
+      </div>
+
+      <div class="power-source-row">
+        <span class="src-solar">
+          光伏自用 {{ powerBreakdown.solarOffsetKw.toFixed(2) }} kW
+        </span>
+        <span v-if="powerBreakdown.solarSurplusKw > 0" class="src-surplus">
+          余电 +{{ powerBreakdown.solarSurplusKw.toFixed(2) }} kW
+        </span>
+        <span v-else class="src-grid">
+          电网取电 {{ powerBreakdown.gridDrawKw.toFixed(2) }} kW
+        </span>
+      </div>
+
+      <div class="hud-stacked-bar" aria-label="实时分项耗电构成">
+        <span
+          v-for="seg in loadSegments"
+          :key="seg.id"
+          class="hud-stacked-seg"
+          :style="{
+            width: `${Math.max(seg.kw > 0 ? 4 : 0, seg.pct)}%`,
+            background: seg.color,
+          }"
+          :title="`${seg.label} ${seg.kw.toFixed(2)} kW (${seg.pct}%)`"
+        />
+      </div>
+
+      <div class="breakdown-legend">
+        <div v-for="seg in loadSegments" :key="seg.id" class="legend-item">
+          <span class="legend-dot" :style="{ background: seg.color }" />
+          <span class="legend-name">{{ seg.label }}</span>
+          <strong class="legend-val">{{ seg.kw.toFixed(2) }} kW</strong>
+        </div>
+      </div>
+    </div>
+
+    <div class="hud-section">
+      <div class="hud-section-head">
+        <span>较传统住宅直观效益</span>
+        <span
+          class="hud-badge"
+          :class="savings.savedPercent >= 30 ? 'is-ok' : 'is-warn'"
+        >
+          日省电 {{ savings.savedPercent }}%
+        </span>
+      </div>
+
+      <div class="benefit-grid-3">
+        <div class="hud-kpi-card benefit-card">
+          <div class="hud-kpi-label">今日省电</div>
+          <div class="hud-kpi-value is-accent-green">
+            {{ savings.dailySavedKwh.toFixed(1)
+            }}<span class="hud-kpi-unit">kWh</span>
+          </div>
+          <div class="benefit-sub">
+            基准 {{ savings.baselineDailyKwh.toFixed(1) }}
           </div>
         </div>
-        <div class="hud-kpi-card">
-          <div class="hud-kpi-label">电网实时取电</div>
-          <div class="hud-kpi-value">
-            {{ store.green.gridPowerUsageKw }}<span class="hud-kpi-unit">kW</span>
+
+        <div class="hud-kpi-card benefit-card">
+          <div class="hud-kpi-label">预计省电费</div>
+          <div class="hud-kpi-value is-accent-cyan">
+            ¥{{ savings.dailySavedYuan.toFixed(1) }}
+          </div>
+          <div class="benefit-sub">
+            约 ¥{{ Math.round(savings.monthlySavedYuan) }}/月
           </div>
         </div>
-        <div class="hud-kpi-card">
-          <div class="hud-kpi-label">今日累计节电</div>
+
+        <div class="hud-kpi-card benefit-card">
+          <div class="hud-kpi-label">日减碳排</div>
           <div class="hud-kpi-value">
-            {{ store.green.dailySavedKwh }}<span class="hud-kpi-unit">kWh</span>
+            {{ savings.dailyCo2SavedKg.toFixed(1)
+            }}<span class="hud-kpi-unit">kg</span>
           </div>
-        </div>
-        <div class="hud-kpi-card">
-          <div class="hud-kpi-label">雨水回用节水</div>
-          <div class="hud-kpi-value">
-            {{ store.green.waterSavedLiters }}<span class="hud-kpi-unit">L</span>
-          </div>
+          <div class="benefit-sub">CO₂ 当量</div>
         </div>
       </div>
     </div>
@@ -102,5 +297,170 @@ const store = useHouseStore();
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.toggle-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.toggle-copy small {
+  font-size: 10px;
+  color: var(--hud-text-dim);
+}
+
+.rainwater-card {
+  border-color: rgba(56, 189, 248, 0.24);
+  background: rgba(8, 28, 48, 0.42);
+  transition: border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
+}
+
+.rainwater-card.is-active {
+  border-color: rgba(56, 189, 248, 0.62);
+  background: rgba(10, 42, 68, 0.56);
+  box-shadow: inset 0 0 18px rgba(14, 165, 233, 0.14);
+}
+
+.rainwater-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rainwater-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(148, 163, 184, 0.5);
+  flex-shrink: 0;
+}
+
+.rainwater-dot.is-active {
+  background: #38bdf8;
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.9);
+}
+
+.rainwater-segmented {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.is-water-btn.is-active {
+  background: rgba(14, 165, 233, 0.3);
+  border-color: rgba(56, 189, 248, 0.68);
+  color: #e0f2fe;
+}
+
+.rainwater-kpi {
+  background: rgba(5, 17, 32, 0.64);
+}
+
+.rainwater-flow-hint {
+  font-size: 10px;
+  line-height: 1.4;
+  color: var(--hud-text-muted);
+}
+
+.power-balance-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--hud-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.power-balance-head strong {
+  font-size: 14px;
+  color: var(--hud-text);
+}
+
+.power-solar-fill {
+  background: linear-gradient(90deg, #22c55e, #38bdf8);
+}
+
+.power-source-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.src-solar {
+  color: #86efac;
+}
+
+.src-surplus {
+  color: #38bdf8;
+  font-weight: 600;
+}
+
+.src-grid {
+  color: var(--hud-text-muted);
+}
+
+.breakdown-legend {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 4px 8px;
+}
+
+.legend-item {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  color: var(--hud-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.legend-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+
+.legend-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.legend-val {
+  color: var(--hud-text);
+  font-weight: 600;
+}
+
+.benefit-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+}
+
+.benefit-card {
+  padding: 6px;
+}
+
+.benefit-card .hud-kpi-value {
+  font-size: 13px;
+}
+
+.benefit-card .is-accent-green {
+  color: #86efac;
+}
+
+.benefit-card .is-accent-cyan {
+  color: #7dd3fc;
+}
+
+.benefit-sub {
+  margin-top: 2px;
+  font-size: 9px;
+  color: var(--hud-text-dim);
+  font-variant-numeric: tabular-nums;
 }
 </style>

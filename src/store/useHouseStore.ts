@@ -8,6 +8,7 @@ import type {
 } from '@/types/houseState';
 import {
   computeEcoWindowComparison,
+  computeEnergySavingsSummary,
   computeHourlyEnergySeries,
   computeOverallScore,
   computeSunGeometry,
@@ -16,6 +17,7 @@ import {
   createDefaultSafety,
   createDefaultSmart,
   createInitialHouseState,
+  getEstimatedDailyRainwaterLiters,
   getScenePresetPatch,
   recomputeDerivedHouseState,
   sanitizeColorTemp,
@@ -23,6 +25,7 @@ import {
   sanitizeFps,
   sanitizeSunHour,
   type EcoWindowComparison,
+  type EnergySavingsSummary,
   type HourlyEnergySeries,
   type SunGeometryState,
 } from './simulationEngine';
@@ -55,6 +58,14 @@ export const useHouseStore = defineStore('house', {
 
     hourlyEnergySeries(state): HourlyEnergySeries {
       return computeHourlyEnergySeries(state);
+    },
+
+    energySavingsSummary(state): EnergySavingsSummary {
+      return computeEnergySavingsSummary(state);
+    },
+
+    estimatedDailyRainwaterLiters(state): number {
+      return getEstimatedDailyRainwaterLiters(state);
     },
 
     ecoWindowComparison(state): EcoWindowComparison {
@@ -324,6 +335,7 @@ export const useHouseStore = defineStore('house', {
     resetGreen(): void {
       prevEnergySavingBeforeScene = null;
       Object.assign(this.green, createDefaultGreenControls());
+      this.green.waterSavedLiters = 0;
       this.recalculateDerivedState();
     },
 
