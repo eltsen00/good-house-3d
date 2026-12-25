@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, onBeforeUnmount } from 'vue';
 import { useVillaDevices } from '@/modules/interaction/VillaDevices';
 import {
   computeVentilationSummary,
@@ -7,6 +7,7 @@ import {
 } from '@/store/simulationEngine';
 import { useHouseStore } from '@/store/useHouseStore';
 import { formatSunHour, getScoreBadgeClass } from '@/ui/labels';
+import RoomAtlas from '@/ui/RoomAtlas.vue';
 import {
   isVillaDoorOpen,
   VILLA_EXTERIOR_VENT_DOORS,
@@ -62,10 +63,37 @@ const ventBadgeClass = computed<string>(() => {
   }
 });
 
-function handleSunHourInput(event: Event): void {
-  const target = event.target as HTMLInputElement;
-  store.setSunHour(Number(target.value));
+// Coalesce high-frequency range drags to ~30Hz while always committing release value.
+let pending: number | undefined;
+let frame = 0;
+let lastUpdate = -Infinity;
+
+function commit(time?: number): void {
+  if (time !== undefined && time - lastUpdate < 1000 / 30) {
+    frame = requestAnimationFrame(commit);
+    return;
+  }
+  lastUpdate = time ?? -Infinity;
+  frame = 0;
+  if (pending !== undefined && pending !== store.comfort.sunHour) {
+    store.setSunHour(pending);
+  }
+  pending = undefined;
 }
+
+function handleSunHourInput(event: Event): void {
+  pending = (event.target as HTMLInputElement).valueAsNumber;
+  if (!frame) {
+    frame = requestAnimationFrame(commit);
+  }
+}
+
+function finishInput(): void {
+  cancelAnimationFrame(frame);
+  commit();
+}
+
+onBeforeUnmount(() => cancelAnimationFrame(frame));
 
 function toggleExteriorDoor(key: string): void {
   devices.blocked[key] = false;
@@ -105,7 +133,6 @@ function applyVentPreset(mode: 'sealed' | 'natural' | 'boost'): void {
     return;
   }
 
-  // boost
   store.setWindowOpen(true);
   devices.blocked.Door_Balcony_FamilyRoom = false;
   devices.open.Door_Balcony_FamilyRoom = true;
@@ -130,11 +157,13 @@ function handleResetComfort(): void {
 
 <template>
   <div class="comfort-panel">
+    <RoomAtlas />
+
     <div class="hud-section">
       <div class="hud-section-head">
         <span>24 小时太阳采光模拟</span>
         <span class="hud-badge is-ok">{{
-          formatSunHour(store.comfort.sunHour)
+          formatSunHour(store.comfort.sunHour % 24)
         }}</span>
       </div>
       <div class="hud-range-wrap">
@@ -143,10 +172,12 @@ function handleResetComfort(): void {
           type="range"
           min="0"
           max="24"
-          step="0.5"
+          :step="1 / 60"
           aria-label="24 小时太阳时间滑块"
           :value="store.comfort.sunHour"
           @input="handleSunHourInput"
+          @change="finishInput"
+          @pointerup="finishInput"
         />
         <div class="hud-range-meta">
           <span>00:00</span>

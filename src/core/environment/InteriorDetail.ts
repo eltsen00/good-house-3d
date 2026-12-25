@@ -8,9 +8,12 @@ import { softFurnishings } from './SoftFurnishings';
 import { kitchenDetail } from './KitchenDetail';
 import { KitchenFitout } from './KitchenFitout';
 import { installFixtures } from './FixtureMounts';
+import { familyLiving } from './FamilyLiving';
 import { familyBath } from './FamilyBath';
+import { lightLevel } from '../../store/lightingPolicy';
 import { studyStation } from './StudyStation';
 import { readingEntrance } from './ReadingEntrance';
+import { bindings } from './Books';
 import { library } from './Library';
 import { roomFinishes } from './RoomFinishes';
 import { accents } from './RoomAccents';
@@ -19,6 +22,7 @@ export class InteriorDetail implements FeatureModule {
   readonly id='interior-detail';
   private readonly group=new Group();
   private readonly undo:(()=>void)[]=[];
+  family?: ReturnType<typeof familyLiving>;
   fitout?: KitchenFitout;
   connectBalcony?: ReturnType<typeof roomFinishes>;
   connectReading?: ReturnType<typeof readingEntrance>;
@@ -28,6 +32,7 @@ export class InteriorDetail implements FeatureModule {
     return (key==='living' ? this.curtains : this.drapes?.get(key))?.openness;
   }
 
+  private deskLamp?:ReturnType<typeof studyStation>;
   private curtains?: LivingCurtains;
   private drapes?: Map<string,LivingCurtains>;
   constructor(private readonly devices?: VillaDevices) {}
@@ -46,10 +51,12 @@ export class InteriorDetail implements FeatureModule {
     this.connectBalcony=roomFinishes(root,this.group,this.undo);
     this.connectTV=accents(root,this.group,this.undo);
     this.connectReading=readingEntrance(root,this.group,this.undo);
+    const books=typeof document==='undefined'?undefined:bindings(this.undo);
+    this.family=familyLiving(root,this.group,this.undo,this.devices,books);
     const reading=new Group();
     this.group.add(reading);
-    library(root,reading,this.undo);
-    studyStation(root,reading,this.undo);
+    library(root,reading,this.undo,books);
+    this.deskLamp=studyStation(root,reading,this.undo);
     // Furniture added after InteriorShading needs the same room light
     // uniforms as the desk. No extra point light or shadow pass.
     const desk=root.getObjectByName('Study_Desk_2F');
@@ -62,6 +69,9 @@ export class InteriorDetail implements FeatureModule {
   }
 
   update(delta: number, state: HouseState) {
+    this.family?.update(delta,state);
+    if(this.deskLamp && this.devices)
+      this.deskLamp.emissiveIntensity=3*lightLevel('Light_StudyDesk',this.devices,state);
     this.fitout?.update(delta);
     this.sharedBath?.update(delta);
     this.curtains?.update(delta, state.smart.curtainOpenRatio);
@@ -71,6 +81,8 @@ export class InteriorDetail implements FeatureModule {
   }
   reset() { this.fitout?.reset(); }
   dispose() {
+    this.deskLamp=undefined;
+    this.family=undefined;
     this.fitout=undefined;
     this.sharedBath=undefined;
     this.connectBalcony=undefined;

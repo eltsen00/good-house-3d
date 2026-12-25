@@ -142,12 +142,12 @@ export function duvet(parts:Parts,half:number,ivory:Finish,accent:Finish,hem:Fin
 }
 
 const beds=[
-  ['3F_Master',-4.62,6.9,-3.995,1.019,false,0x296664],
+  ['3F_Master',-4.62,6.9,-3.995,1.019,false,0x284771],
   ['1F_Senior',3.72,0,-3.925,.863,false,0x789384],
-  ['2F_A',-4.55,3.6,-3.985,.798,false,0x5c718e],
-  ['2F_B',1.805,3.6,-3.16,.723,true,0x95715c],
-  ['2F_C',5.06,3.6,-3.985,.678,false,0x889b7b],
-  ['3F_Guest',1.565,6.9,-3.21,.783,true,0x456a76],
+  ['2F_A',-4.55,3.6,-3.985,.798,false,0x7a8a73],
+  ['2F_B',1.805,3.6,-3.16,.723,true,0xb46843],
+  ['2F_C',5.06,3.6,-3.985,.678,false,0x509f9a],
+  ['3F_Guest',1.565,6.9,-3.21,.783,true,0xc37882],
 ] as const;
 
 export function softFurnishings(house:Object3D,group:Group,undo:Undo) {
@@ -182,12 +182,15 @@ export function softFurnishings(house:Object3D,group:Group,undo:Undo) {
       });
     });
     const seed=4*cx;
-    duvet(parts,half,ivory,accent,hem,seed);
+    const boy=id==='3F_Master',girl=id==='3F_Guest';
+    const sheet=boy?fabric(0xb9cede):girl?fabric(0xffe6db):ivory;
+    const detail=girl?fabric(0x7a9c80):boy?fabric(0xea8d40):id==='2F_A'?clay:gold;
+    duvet(parts,half,sheet,accent,boy?detail:hem,seed);
     for(const s of [-1,1]){
-      cushion(parts,ivory,hem,[s*half*.465,.89,-.924],[half*.974,.59,.287],-.235,.035*s,seed+s);
+      cushion(parts,sheet,hem,[s*half*.465,.89,-.924],[half*.974,.59,.287],-.235,.035*s,seed+s);
       cushion(parts,accent,accent,[s*half*.396,.87,-.687],[half*.797,.451,.244],-.225,-.055*s,seed+3*s);
     }
-    cushion(parts,gold,hem,[.017,.819,-.479],[half*.86,.262,.185],-.18,.014,seed);
+    cushion(parts,detail,hem,[.017,.819,-.479],[half*.86,.262,.185],-.18,.014,seed);
     parts.finish();
   }
   // Separate the upholstered base, seats and back within the exported footprint.

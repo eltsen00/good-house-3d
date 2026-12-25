@@ -12,10 +12,12 @@ import type { FeatureModule, HouseState } from '../../types/houseState';
 import { computeDaylight } from '../../core/daylight';
 import type { DaylightState } from '../../core/daylight';
 import { AirflowField } from './AirflowField';
+import type { WalkController } from '../../core/navigation/WalkController';
 import { SlidingWindow } from './SlidingWindow';
 
 /** The narrow slice of the renderer that the comfort feature needs. */
 export interface DaylightHost {
+  connectGlazing?: WalkController['connectGlazing'];
   setDaylight(state: DaylightState): void;
 }
 
@@ -31,7 +33,7 @@ export class ComfortModule implements FeatureModule {
 
   init(scene: Scene, rootModel: Object3D): void {
     this.airflow.init(scene, rootModel);
-    this.window = SlidingWindow.mount(rootModel);
+    this.window = SlidingWindow.mount(rootModel,this.host.connectGlazing?.bind(this.host));
     this.appliedHour = Number.NaN;
     this.active = true;
   }

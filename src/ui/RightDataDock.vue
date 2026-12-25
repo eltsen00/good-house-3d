@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import HudIcon from './HudIcon.vue';
 import { computed } from 'vue';
 import { useHouseStore } from '@/store/useHouseStore';
 import { getScoreBadgeClass } from '@/ui/labels';
@@ -40,9 +41,9 @@ const dailyTotals = computed<{
 
   <aside v-else class="hud-dock-right hud-surface hud-interactive">
     <div class="hud-dock-header">
-      <h2 class="hud-dock-title">实时评估与能源大屏</h2>
-      <button type="button" class="hud-icon-btn" @click="emit('toggle')">
-        收起
+      <h2 class="hud-dock-title"><HudIcon name="chart"/>实时看板</h2>
+      <button type="button" class="hud-icon-btn" aria-label="收起看板" @click="emit('toggle')">
+        <HudIcon name="right" :size="15"/>
       </button>
     </div>
 

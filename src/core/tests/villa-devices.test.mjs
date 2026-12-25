@@ -20,6 +20,18 @@ const { useHouseStore } = await server.ssrLoadModule('/src/store/useHouseStore.t
 const { byNode } = await server.ssrLoadModule('/src/modules/interaction/VillaCatalog.ts');
 const { useVillaDevices, deviceAction } = await server.ssrLoadModule('/src/modules/interaction/VillaDevices.ts');
 
+test('the clock keeps minute precision at night and updates solar generation at noon', () => {
+  setActivePinia(createPinia());
+  const store = useHouseStore();
+  for (const minute of [1379, 1380, 1439, 0, 1]) {
+    store.setSunHour(minute / 60);
+    assert.equal(store.comfort.sunHour, minute / 60);
+    assert.equal(store.green.solarPowerKw, 0);
+  }
+  store.setSunHour(12);
+  assert.ok(store.green.solarPowerKw > 0);
+});
+
 function fixture(t) {
   setActivePinia(createPinia());
   const devices = useVillaDevices();
@@ -54,6 +66,23 @@ function fixture(t) {
 function body(x,y,z) {
   return new Capsule(new Vector3(x,y+.25,z),new Vector3(x,y+1.45,z),.25);
 }
+
+test('the central glazing seam and empty doorway keep the window action within reach only',t=>{
+  const root=new Group();
+  const pane=new Mesh(new BoxGeometry(5.18,3.04,.07),new MeshStandardMaterial());
+  pane.name='Window_LivingRoom_Glass';
+  pane.position.set(4.65,1.56,5.92);
+  root.add(pane);
+  const doors=new VillaDoors({open:{}},{installDoors(){}});
+  doors.init(new Scene(),root);
+  t.after(()=>{doors.dispose();pane.material.dispose();pane.geometry.dispose();});
+  const ray=new Ray(new Vector3(4.65,1.65,4.8),new Vector3(0,0,1));
+  assert.equal(doors.opening(ray,2.3),'Window_LivingRoom_Frame');
+  assert.equal(doors.opening(ray,.9),undefined);
+  assert.equal(doors.opening(ray,2.3,new Vector3(4.65,1.65,3)),undefined);
+  ray.origin.x=2.9;
+  assert.equal(doors.opening(ray,2.3),undefined);
+});
 
 test('sliding leaves replace their baked obstacle, retain floor and block both sides after closing', t=>{
   const { devices, run, world, bedroom } = fixture(t);
@@ -367,4 +396,71 @@ test('glazed door controls start closed and return to the same state on reset', 
     devices.resetVilla();
     assert.equal(action(),'开门');
   }
+});
+
+test('meal notification is idempotent, clears with house reset and respects mute preference',()=>{
+  setActivePinia(createPinia());
+  const devices=useVillaDevices(),store=useHouseStore(),call=byNode.get('DinnerBell');
+  assert.equal(deviceAction(call,devices,store.$state),'通知开饭');
+  devices.muted=true;
+  devices.toggle(call);
+  devices.toggle(call);
+  assert.equal(devices.meal,true);
+  assert.equal(deviceAction(call,devices,store.$state),'已通知全屋');
+  store.resetAll();
+  assert.equal(devices.meal,false);
+  assert.equal(devices.muted,true);
+  devices.toggle(call);
+  assert.equal(devices.meal,true);
+});
+
+test('independent drying racks and east garden door have predictable reset states',()=>{
+  setActivePinia(createPinia());
+  const devices=useVillaDevices(),store=useHouseStore(),door=byNode.get('Door_GardenRoom');
+  assert.equal(deviceAction(door,devices,store.$state),'开门');
+  devices.toggle(door);
+  for(let i=1;i<=4;i++)devices.toggle(byNode.get('Drying_'+i));
+  devices.toggle(byNode.get('Drying_1'));
+  assert.deepEqual([1,2,3,4].map(i=>devices.open['Drying_'+i]),[false,true,true,true]);
+  assert.equal(deviceAction(door,devices,store.$state),'关门');
+  store.resetAll();
+  assert.equal(deviceAction(door,devices,store.$state),'开门');
+  for(let i=1;i<=4;i++)assert.equal(deviceAction(byNode.get('Drying_'+i),devices,store.$state),'展开');
+});
+
+test('dining switch never notifies other floors and the adjacent bell leaves power unchanged',()=>{
+  setActivePinia(createPinia());
+  const devices=useVillaDevices(),store=useHouseStore();
+  store.setSunHour(12);
+  devices.toggle(byNode.get('Light_Dining'));
+  assert.equal(devices.meal,false);
+  assert.equal(devices.lamps.Light_Dining,true);
+  devices.toggle(byNode.get('DinnerBell'));
+  assert.equal(devices.lamps.Light_Dining,true);
+  assert.equal(devices.meal,true);
+  devices.toggle(byNode.get('Light_Dining'));
+  assert.equal(devices.meal,true);
+  assert.equal(devices.lamps.Light_Dining,false);
+});
+
+test('reading circuit respects manual override, late arrival, daylight and emergency',async()=>{
+  const { lightLevel }=await server.ssrLoadModule('/src/store/lightingPolicy.ts');
+  setActivePinia(createPinia());
+  const devices=useVillaDevices(),store=useHouseStore(),key='Light_Reading';
+  const read=()=>lightLevel(key,devices,store.$state);
+  store.setSunHour(20);
+  assert.equal(read(),1);
+  devices.toggle(byNode.get(key));
+  assert.equal(read(),0);
+  store.setSunHour(23.5);
+  devices.zone='study3';
+  assert.equal(read(),0);
+  store.restoreAutomatic();
+  assert.equal(read(),.32);
+  devices.zone='terrace';
+  assert.equal(read(),0);
+  store.setSunHour(12);
+  assert.equal(read(),0);
+  store.applySceneMode('emergency');
+  assert.equal(read(),1);
 });

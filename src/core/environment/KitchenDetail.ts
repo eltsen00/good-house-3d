@@ -66,8 +66,13 @@ export function kitchenDetail(root:Object3D, group:Group,undo:Undo) {
   const pot=root.getObjectByName('Kitchen_Cookware');
   if(pot) hide(pot,undo);
 
+  const stove=root.getObjectByName('Kitchen_Stove');
+  const oldBurner=({min,max}:Box3)=>min.x> -3.72 && max.x< -3.0 &&
+    min.y>.982 && max.y<1.016 && min.z> -5.46 && max.z< -4.91;
+  if(stove instanceof Mesh)omitParts(stove,undo,oldBurner);
   for(const node of mill.children) {
     if(!(node instanceof Mesh)) continue;
+    if(node.material.name==='Black Aluminum Frames')omitParts(node,undo,oldBurner);
     if(node.material.name==='Brushed Steel' || node.material.name==='Graphite Metal') {
       omitParts(node,undo,({min,max})=>{
         const basin=min.x>-5.67 && max.x< -4.57 && min.y>.92 && max.y<1.4;
@@ -115,7 +120,9 @@ export function kitchenDetail(root:Object3D, group:Group,undo:Undo) {
   pipe(steel,.012,[[cx,1.045,tapZ],[cx+.051,1.045,tapZ],[cx+.08,1.118,tapZ+.014]]);
 
   // Replace the flat lids with rolled lips and arched handles.
-  for(const [x,y,z,body] of [[-3.577,1.011,-5.046,enamel],[-3.141,1.011,-5.327,steel]] as const) {
+  const axes=[-3.586,-3.142],z=-5.215,y=1.039;
+  for(const [i,x] of axes.entries()) {
+    const body=i===0?enamel:steel;
     const shell=[[0,0],[.101,0],[.115,.005],[.122,.017],[.124,.031],[.124,.128],[.128,.134]];
     parts.add(body,new LatheGeometry(shell.map(([r,h])=>new Vector2(r,h)),64).translate(x,y,z));
     ring(chrome,x,y+.135,z,.127,.005);
@@ -126,10 +133,22 @@ export function kitchenDetail(root:Object3D, group:Group,undo:Undo) {
     for(const s of [-1,1]) pipe(dark,.01,[[x+s*.112,y+.1,z-.052],[x+s*.159,y+.104,z-.045],
       [x+s*.162,y+.104,z+.045],[x+s*.112,y+.1,z+.052]]);
   }
-  for(const x of [-3.577,-3.141]) for(const z of [-5.046,-5.327]) {
-    ring(steel,x,1.011,z,.109,.002);
-    ring(steel,x,1.011,z,.082,.0012);
+  for(const x of axes) {
+    disc(dark,x,.995,z,.141,.023);
+    disc(steel,x,1.008,z,.132,.006);
+    disc(dark,x,1.011,z,.102,.009);
+    ring(dark,x,1.019,z,.115,.009);
+    ring(brass,x,1.019,z,.063,.005);
+    parts.add(dark,new CylinderGeometry(.053,.059,.019,32).translate(x,1.019,z));
+    for(let i=0;i<4;i++){
+      const angle=i*Math.PI/2;
+      const edge=(r:number)=>[x+r*Math.cos(angle),1.032,z+r*Math.sin(angle)] as Point;
+      parts.box(dark,edge(.098),i%2?[.018,.014,.072]:[.072,.014,.018],.003);
+    }
   }
-  for(let j=0;j<5;j++) ring(steel,-3.522+j*.078,.985,-4.917,.012,.0015);
+  for(const x of [-3.43,-3.298]){
+    parts.add(steel,new CylinderGeometry(.031,.035,.032,32).translate(x,1.0,-4.954));
+    parts.box(dark,[x,1.017,-4.97],[.004,.004,.018],.001);
+  }
   parts.finish();
 }

@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, inject } from 'vue';
 import { useVillaDevices } from '@/modules/interaction/VillaDevices';
+import { mapViewer } from '@/modules/interaction/villaFloors';
 import {
   computePowerBreakdown,
   type PowerBreakdown,
@@ -9,6 +10,7 @@ import { useHouseStore } from '@/store/useHouseStore';
 import { getScoreBadgeClass } from '@/ui/labels';
 import { collectVillaEnergyContext } from '@/ui/villaControlCatalog';
 
+const viewer = inject(mapViewer, () => null);
 const store = useHouseStore();
 const devices = useVillaDevices();
 
@@ -20,6 +22,33 @@ const powerBreakdown = computed<PowerBreakdown>(() =>
 );
 
 const savings = computed(() => store.energySavingsSummary);
+
+const isWaterSystemActive = computed<boolean>(
+  () => store.green.raining || store.green.rainwaterRecycleActive,
+);
+
+const tankPercent = computed<number>(() => {
+  if (store.green.tankCapacity <= 0) {
+    return 0;
+  }
+  return Math.min(
+    100,
+    Math.max(0, (100 * store.green.tankLitres) / store.green.tankCapacity),
+  );
+});
+
+const rainwaterStatusLabel = computed<string>(() => {
+  if (store.green.raining && store.green.rainwaterRecycleActive) {
+    return '降雨集水·滴灌中';
+  }
+  if (store.green.raining) {
+    return '降雨蓄水中';
+  }
+  if (store.green.rainwaterRecycleActive) {
+    return store.green.irrigationRate > 0 ? '储水滴灌中' : '蓄水不足·暂停';
+  }
+  return '装置已关闭';
+});
 
 interface LoadSegment {
   readonly id: string;
@@ -105,29 +134,53 @@ const loadSegments = computed<readonly LoadSegment[]>(() => {
     </div>
 
     <div
-      class="hud-section rainwater-card"
-      :class="{ 'is-active': store.green.rainwaterRecycleActive }"
+      class="hud-section rainwater-card water"
+      :class="{ 'is-active': isWaterSystemActive }"
     >
       <div class="hud-section-head">
         <span class="rainwater-title">
           <span
             class="rainwater-dot"
-            :class="{ 'is-active': store.green.rainwaterRecycleActive }"
+            :class="{ 'is-active': isWaterSystemActive }"
           />
-          庭院雨水收集与回用
+          庭院雨水收集与蓄水滴灌
         </span>
         <span
           class="hud-badge"
-          :class="store.green.rainwaterRecycleActive ? 'is-water' : ''"
+          :class="isWaterSystemActive ? 'is-water' : ''"
         >
-          {{ store.green.rainwaterRecycleActive ? '降雨收集·滴灌中' : '装置已关闭' }}
+          {{ rainwaterStatusLabel }}
         </span>
+      </div>
+
+      <div class="hud-toggle-row">
+        <div class="toggle-copy">
+          <span>模拟降雨集水</span>
+          <small>开启后由屋面沟经落水管汇入蓄水池</small>
+        </div>
+        <div class="hud-switch-group">
+          <span
+            class="hud-switch-state"
+            :class="{ 'is-on': store.green.raining }"
+          >
+            {{ store.green.raining ? '降雨中' : '晴天' }}
+          </span>
+          <button
+            type="button"
+            class="hud-switch"
+            role="switch"
+            aria-label="模拟降雨"
+            :aria-checked="store.green.raining"
+            :class="{ 'is-on': store.green.raining }"
+            @click="store.green.raining = !store.green.raining"
+          />
+        </div>
       </div>
 
       <div
         class="hud-segmented rainwater-segmented"
         role="group"
-        aria-label="雨水回收装置启停控制"
+        aria-label="储水滴灌启停控制"
       >
         <button
           type="button"
@@ -136,7 +189,7 @@ const loadSegments = computed<readonly LoadSegment[]>(() => {
           :aria-pressed="!store.green.rainwaterRecycleActive"
           @click="store.setRainwaterRecycleActive(false)"
         >
-          停止回用
+          停止滴灌
         </button>
         <button
           type="button"
@@ -145,8 +198,27 @@ const loadSegments = computed<readonly LoadSegment[]>(() => {
           :aria-pressed="store.green.rainwaterRecycleActive"
           @click="store.setRainwaterRecycleActive(true)"
         >
-          启动收集与滴灌
+          启动储水滴灌
         </button>
+      </div>
+
+      <div class="tank-head">
+        <span>雨水蓄水池液位</span>
+        <b>
+          {{ store.green.tankLitres.toFixed(1) }} /
+          {{ store.green.tankCapacity }} L
+        </b>
+      </div>
+      <div class="hud-progress-track">
+        <div
+          class="hud-progress-fill"
+          :style="{ width: `${tankPercent}%`, background: '#61dafa' }"
+        />
+      </div>
+
+      <div class="water-rates">
+        <span>收集 {{ store.green.collectionRate }} L/min</span>
+        <span>滴灌 {{ store.green.irrigationRate }} L/min</span>
       </div>
 
       <div class="hud-kpi-grid">
@@ -168,10 +240,55 @@ const loadSegments = computed<readonly LoadSegment[]>(() => {
 
       <div class="rainwater-flow-hint">
         {{
-          store.green.rainwaterRecycleActive
-            ? '3D 链路激活：模拟降雨 → 东侧落水管 → 储水箱蓄水 → 菜床滴灌'
-            : '开启后触发 3D 庭院模拟降雨、储水箱液位上升与菜床滴灌动画'
+          store.green.overflowRate
+            ? `溢流至雨水花园 · ${store.green.overflowRate} L/min`
+            : store.green.rainwaterRecycleActive && !store.green.irrigationRate
+              ? '蓄水池水量不足 · 滴灌暂停（可开启模拟降雨补水）'
+              : '屋面沟集水 → 东侧落水管 → 蓄水池 → 菜床滴灌'
         }}
+      </div>
+
+      <button
+        type="button"
+        class="hud-btn"
+        :class="{
+          'is-primary': store.green.fastIrrigation && !store.green.raining,
+        }"
+        :aria-pressed="store.green.fastIrrigation"
+        :disabled="store.green.raining"
+        @click="store.green.fastIrrigation = !store.green.fastIrrigation"
+      >
+        {{
+          store.green.raining
+            ? '停雨后可快进灌溉'
+            : store.green.fastIrrigation
+              ? '灌溉演示 ×60 · 恢复原速'
+              : '灌溉演示快进 ×60'
+        }}
+      </button>
+
+      <div class="views">
+        <button
+          type="button"
+          class="hud-btn"
+          @click="viewer()?.inspectSite('gutter')"
+        >
+          屋面沟
+        </button>
+        <button
+          type="button"
+          class="hud-btn"
+          @click="viewer()?.inspectSite('water')"
+        >
+          落水管
+        </button>
+        <button
+          type="button"
+          class="hud-btn"
+          @click="viewer()?.inspectSite('tank')"
+        >
+          蓄水池
+        </button>
       </div>
     </div>
 
@@ -352,6 +469,27 @@ const loadSegments = computed<readonly LoadSegment[]>(() => {
   color: #e0f2fe;
 }
 
+.tank-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  color: var(--hud-text-muted);
+}
+
+.water b {
+  color: #7de1fa;
+  font-variant-numeric: tabular-nums;
+}
+
+.water-rates {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  color: #bed7e7;
+  font-variant-numeric: tabular-nums;
+}
+
 .rainwater-kpi {
   background: rgba(5, 17, 32, 0.64);
 }
@@ -360,6 +498,16 @@ const loadSegments = computed<readonly LoadSegment[]>(() => {
   font-size: 10px;
   line-height: 1.4;
   color: var(--hud-text-muted);
+}
+
+.views {
+  display: grid;
+  gap: 5px;
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.views button {
+  padding: 6px 2px;
 }
 
 .power-balance-head {

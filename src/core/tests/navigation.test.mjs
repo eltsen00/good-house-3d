@@ -3,7 +3,7 @@ import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { BoxGeometry, Group, Mesh, MeshBasicMaterial, PerspectiveCamera, PlaneGeometry, Vector3 } from 'three';
+import { BoxGeometry, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry, Raycaster, Vector3 } from 'three';
 
 const server = await createServer({
   root: fileURLToPath(new URL('../../../', import.meta.url)), configFile: false, appType: 'custom',
@@ -193,7 +193,113 @@ test('curated furniture frees the old sofa ends without removing the floor or en
   h.walk.dispose();
 });
 
-test('patio steps allow entry and exit but retain the curb, table and unrelated collision geometry', () => {
+test('three front steps and the side ramp reach the same landing at the original threshold',async()=>{
+  const {frontApproach}=await server.ssrLoadModule('/src/core/environment/FrontApproach.ts');
+  const root=new Group(),access=new Group(),undo=[];
+  root.add(access);
+  const shapes=[];
+  function site(name,size,center){
+    const mesh=block(root,size,center);
+    mesh.name=name;mesh.userData.collidable=false;
+    shapes.push(mesh.geometry.clone().translate(...center));
+    return mesh;
+  }
+  const path=site('Entry_Walk',[1.33,.118,5.63],[.07,.032,10.65]);
+  site('Front_Forecourt',[3.57,.114,2.5],[.34,.031,7.15]);
+  const drive=site('Driveway_Main',[8.8,.12,7.238],[-5,.03,9.781]);
+  const lawn=block(root,[38,.16,32],[0,-.11,0]);
+  lawn.name='Site_Ground';
+  const road=site('Street_Asphalt',[38,.1,4.4],[0,-.05,15.8]);
+  const raised=site('Raised_Garden_Lawn',[8.2,.22,5.5],[5.15,.20,8.35]);
+  site('Front_Patio',[3.79,.016,3.857],[3.22,.318,8.9715]);
+  const planter=site('FlowerBoxes_Site_Root',[2.21,.504,.67],[-1.72,.337,12.97]);
+  planter.geometry.clearGroups(); // single-material GLB primitive
+  shapes.push(new BoxGeometry().translate(20,0,0));
+  const original=mergeGeometries(shapes);
+  resources.push(original,...shapes);
+  const proxy=new Mesh(original,path.material);
+  proxy.name='WalkObstacles';
+  root.add(proxy);
+  root.updateMatrixWorld(true);
+  assert.ok(frontApproach(root,proxy,path,access,undo));
+  assert.equal(proxy.geometry.index.count,72);
+  const h=harness(root);
+  const flight=access.getObjectByName('Front_Approach');
+  const ray=new Raycaster(new Vector3(),new Vector3(0,-1,0));
+  for(const [z,y] of [[7.32,.09],[7.63,-.04],[8.03,-.17],[8.47,-.30]]){
+    ray.ray.origin.set(-.2,1,z);
+    near(ray.intersectObject(flight)[0].point.y,y);
+  }
+  const height=(x,z)=>h.walk.world.floorAt(x,z,-.45,.22);
+  for(const x of [-.76,.18]){
+    near(height(x,8.5),-.30);
+    near(height(x,6.55),.09);
+  }
+  near(height(0,14),-.39);
+  near(height(-2,9.52),-.105);
+  near(height(-.76,8.48),-.30);
+  near(height(-2,12.05),-.30);
+  near(height(-4,9.92),-.30);
+  assert.equal(raised.visible,false);
+  assert.equal(planter.visible,false);
+  for(const x of [.32,.81,1.16,1.43,4.7])near(height(x,9.4),-.30);
+  for(const [z,y] of [[5.9,.054],[6.99,-.123],[8,-.30]])near(height(4.65,z),y);
+  for(const third of [false,true]){
+    h.enter(new Vector3(-2,-.39,14));
+    h.walk.setThirdPerson(third);
+    h.key('KeyW');
+    for(let i=0;i<200&&h.walk.body.start.z>6.67;i++)h.walk.update(1/25);
+    h.key('KeyW','keyup');
+    assert.ok(h.walk.body.start.z<6.7);
+    h.walk.setThirdPerson(false);
+    h.walk.exit();
+  }
+  h.walk.dispose();
+  undo.reverse().forEach(fn=>fn());
+  assert.equal(path.visible,true);
+  assert.equal(proxy.geometry,original);
+  assert.equal(raised.visible,true);
+  assert.equal(planter.visible,true);
+  assert.equal(drive.geometry.getAttribute('position').count,24);
+  near(road.position.y,-.05);
+  access.traverse(o=>o.geometry?.dispose());
+});
+
+test('living glazing follows the sliding leaves and pauses closing across a resident',async()=>{
+  const {SlidingWindow}=await server.ssrLoadModule('/src/modules/comfort/SlidingWindow.ts');
+  const root=fixture();
+  const pane=block(root,[5.18,2.92,.07],[4.65,1.5,5.92]);
+  pane.material=new MeshStandardMaterial();
+  resources.push(pane.material);
+  pane.name='Window_LivingRoom_Glass';
+  const frame=new Group();
+  frame.name='Window_LivingRoom_Frame';
+  root.add(frame);
+  const h=harness(root),w=h.walk;
+  const rig=SlidingWindow.mount(root,w.connectGlazing.bind(w));
+  function approach(x){
+    h.enter(new Vector3(x,0,7.2));
+    h.key('KeyW');h.advance(1);h.key('KeyW','keyup');
+    return w.body.start.z;
+  }
+  assert.ok(approach(4.65)>6.2);
+  rig.update(.16,true,false);
+  assert.ok(approach(4.65)>5.92);
+  rig.update(1,true,false);
+  assert.ok(approach(2.9)>6.2);
+  assert.ok(approach(4.65)<5.5);
+  h.enter(new Vector3(4.65,0,5.92));
+  assert.equal(rig.update(1,false,false),1);
+  h.key('KeyW');h.advance(.5);h.key('KeyW','keyup');
+  assert.equal(rig.update(1,false,false),0);
+  assert.ok(approach(4.65)>6.2);
+  rig.update(1,true,false);
+  rig.dispose();
+  assert.ok(approach(4.65)>6.1);
+  w.dispose();
+});
+
+test('legacy patio steps allow entry and exit but retain the curb, table and unrelated collision geometry', () => {
   const root = fixture();
   const path = block(root, [1.33, .091, 6], [.07, .0455, 10]);
   path.name = 'Entry_Walk';

@@ -32,7 +32,7 @@ export const VILLA_FLOOR_TABS: ReadonlyArray<{
 ];
 
 export const VILLA_LIGHT_CONTROLS: readonly VillaLightControlItem[] = [
-  // 1F (5)
+  // 1F
   { key: 'Light_LivingRoom', floor: '1F', label: '客厅吊灯', kind: 'living' },
   { key: 'Light_Kitchen', floor: '1F', label: '厨房灯', kind: 'roomLight' },
   { key: 'Light_Dining', floor: '1F', label: '餐厅吊灯', kind: 'roomLight' },
@@ -42,27 +42,31 @@ export const VILLA_LIGHT_CONTROLS: readonly VillaLightControlItem[] = [
     label: '老人房灯',
     kind: 'roomLight',
   },
+  { key: 'Light_Bath_Senior', floor: '1F', label: '1F 公卫顶灯', kind: 'roomLight' },
   { key: 'Bath_Mirror_Senior', floor: '1F', label: '1F 镜前灯', kind: 'mirror' },
 
-  // 2F (5)
+  // 2F
   {
     key: 'Core_Family_Ceiling',
     floor: '2F',
     label: '家庭厅顶灯',
     kind: 'roomLight',
   },
+  { key: 'Light_StudyDesk', floor: '2F', label: '学习区台灯', kind: 'roomLight' },
   { key: 'Light_Bedroom_2F_A', floor: '2F', label: '西卧灯', kind: 'roomLight' },
   { key: 'Light_Bedroom_2F_B', floor: '2F', label: '中卧灯', kind: 'roomLight' },
   { key: 'Light_Bedroom_2F_C', floor: '2F', label: '东卧灯', kind: 'roomLight' },
+  { key: 'Light_Bath_East', floor: '2F', label: '2F 浴室顶灯', kind: 'roomLight' },
   { key: 'Bath_Mirror_East', floor: '2F', label: '2F 镜前灯', kind: 'mirror' },
 
-  // 3F (4)
+  // 3F
   {
     key: 'Light_MultiFunction',
     floor: '3F',
     label: '休闲厅顶灯',
     kind: 'roomLight',
   },
+  { key: 'Light_Reading', floor: '3F', label: '书房灯', kind: 'roomLight' },
   { key: 'Light_Master_Suite', floor: '3F', label: '主卧灯', kind: 'roomLight' },
   {
     key: 'Light_Bedroom_3F_Guest',
@@ -70,8 +74,12 @@ export const VILLA_LIGHT_CONTROLS: readonly VillaLightControlItem[] = [
     label: '客卧灯',
     kind: 'roomLight',
   },
+  { key: 'Light_Bath_Main', floor: '3F', label: '3F 卫浴顶灯', kind: 'roomLight' },
   { key: 'Bath_Mirror_Main', floor: '3F', label: '3F 镜前灯', kind: 'mirror' },
 ];
+
+export const VILLA_MIRROR_LIGHTS: readonly VillaLightControlItem[] =
+  VILLA_LIGHT_CONTROLS.filter((item) => item.kind === 'mirror');
 
 export const VILLA_EXTERIOR_VENT_DOORS: readonly VillaVentDeviceItem[] = [
   {
@@ -99,7 +107,7 @@ export const VILLA_MECHANICAL_VENT_DEVICES: readonly VillaVentDeviceItem[] = [
 
 export function isVillaLightOn(
   item: VillaLightControlItem,
-  devices: Pick<VillaDevices, 'lamps' | 'occupiedBedroom' | 'running'>,
+  devices: Pick<VillaDevices, 'lamps' | 'occupiedBedroom' | 'zone' | 'running'>,
   state: HouseState,
 ): boolean {
   if (item.kind === 'living') {
@@ -119,7 +127,7 @@ export function isVillaDoorOpen(
 }
 
 export function collectVillaEnergyContext(
-  devices: Pick<VillaDevices, 'lamps' | 'occupiedBedroom' | 'running'>,
+  devices: Pick<VillaDevices, 'lamps' | 'occupiedBedroom' | 'zone' | 'running'>,
   state: HouseState,
 ): VillaEnergyContext {
   let activeRoomLightCount = 0;

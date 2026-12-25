@@ -93,7 +93,7 @@ export function roomFinishes(root:Object3D,parent:Group,undo:Undo){
   if(root.getObjectByName('Living_MediaConsole'))television(parent,m);
   if(root.getObjectByName('Bedroom_2F_B_Suite'))instruments(parent,m,undo);
   vanityHardware(root,parent,m,undo);
-  const connect=balconyFurniture(root,parent,m);
+  const connect=balconyFurniture(root,parent,m,undo);
   const desk=root.getObjectByName('Study_Desk_2F');
   if(desk instanceof Mesh)for(const mat of Object.values(m))mat.onBeforeCompile=desk.material.onBeforeCompile;
   return connect;

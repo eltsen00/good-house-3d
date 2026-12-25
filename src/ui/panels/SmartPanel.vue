@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, inject } from 'vue';
 import { useVillaDevices } from '@/modules/interaction/VillaDevices';
+import { mapViewer } from '@/modules/interaction/villaFloors';
 import {
   getColorTempGradientCss,
   kelvinToLinearRgb,
@@ -12,18 +13,17 @@ import {
   getScoreBadgeClass,
   SCENE_MODES,
 } from '@/ui/labels';
+import LightControls from '@/ui/panels/LightControls.vue';
 import {
   isVillaLightOn,
-  VILLA_FLOOR_TABS,
   VILLA_LIGHT_CONTROLS,
-  type VillaFloorId,
-  type VillaLightControlItem,
+  VILLA_MIRROR_LIGHTS,
 } from '@/ui/villaControlCatalog';
 
+const viewer = inject(mapViewer, () => null);
 const devices = useVillaDevices();
 const store = useHouseStore();
 
-const activeFloor = ref<VillaFloorId>('1F');
 const physicalGradient = getColorTempGradientCss(9);
 
 const quickColorTemps: ReadonlyArray<{ label: string; kelvin: number }> = [
@@ -36,6 +36,14 @@ const isEmergencyLocked = computed<boolean>(
   () => store.smart.sceneMode === 'emergency',
 );
 
+const activeLightCount = computed<number>(() =>
+  VILLA_LIGHT_CONTROLS.reduce(
+    (count, item) =>
+      count + (isVillaLightOn(item, devices, store.$state) ? 1 : 0),
+    0,
+  ),
+);
+
 const lightColorMeta = computed(() => {
   const srgb = kelvinToSrgb(store.smart.lightColorTemp);
   const linear = kelvinToLinearRgb(store.smart.lightColorTemp);
@@ -46,59 +54,13 @@ const lightColorMeta = computed(() => {
   };
 });
 
-const activeLightCount = computed<number>(() =>
-  VILLA_LIGHT_CONTROLS.reduce(
-    (count, item) =>
-      count + (isVillaLightOn(item, devices, store.$state) ? 1 : 0),
-    0,
-  ),
-);
-
-const floorActiveCounts = computed<Record<VillaFloorId, number>>(() => {
-  const counts: Record<VillaFloorId, number> = { '1F': 0, '2F': 0, '3F': 0 };
-  for (const item of VILLA_LIGHT_CONTROLS) {
-    if (isVillaLightOn(item, devices, store.$state)) {
-      counts[item.floor] += 1;
-    }
-  }
-  return counts;
-});
-
-const currentFloorLights = computed<readonly VillaLightControlItem[]>(() =>
-  VILLA_LIGHT_CONTROLS.filter((item) => item.floor === activeFloor.value),
-);
-
-function getLightModeTag(item: VillaLightControlItem): string {
-  const on = isVillaLightOn(item, devices, store.$state);
-  if (item.kind === 'roomLight') {
-    if (isEmergencyLocked.value) {
-      return '应急';
-    }
-    const mode = devices.lamps[item.key] == null ? '自动' : '手动';
-    return `${on ? '开' : '关'}·${mode}`;
-  }
-  return on ? '已开启' : '已关闭';
-}
-
-function toggleLightItem(item: VillaLightControlItem): void {
-  if (item.kind === 'living') {
-    store.toggleLivingLight();
-    return;
-  }
-  if (item.kind === 'mirror') {
-    devices.running[item.key] = !devices.running[item.key];
-    return;
-  }
+function setAllLights(on: boolean): void {
   if (isEmergencyLocked.value) {
     return;
   }
-  devices.lamps[item.key] = !isVillaLightOn(item, devices, store.$state);
-}
-
-function setAllLights(on: boolean): void {
   store.setLivingLightOn(on);
   for (const item of VILLA_LIGHT_CONTROLS) {
-    if (item.kind === 'roomLight' && !isEmergencyLocked.value) {
+    if (item.kind === 'roomLight') {
       devices.lamps[item.key] = on;
     } else if (item.kind === 'mirror') {
       devices.running[item.key] = on;
@@ -107,17 +69,14 @@ function setAllLights(on: boolean): void {
 }
 
 function restoreAutoLighting(): void {
-  for (const item of VILLA_LIGHT_CONTROLS) {
-    if (item.kind === 'roomLight') {
-      delete devices.lamps[item.key];
-    } else if (item.kind === 'mirror') {
-      devices.running[item.key] = false;
-    }
+  for (const item of VILLA_MIRROR_LIGHTS) {
+    devices.running[item.key] = false;
   }
-  const autoLivingOn =
-    store.smart.sceneMode === 'emergency' ||
-    (store.smart.sceneMode === 'home' && store.sunGeometry.irradianceWm2 < 260);
-  store.setLivingLightOn(autoLivingOn);
+  store.restoreAutomatic();
+}
+
+function toggleMirrorLight(key: string): void {
+  devices.running[key] = !devices.running[key];
 }
 
 function handleColorTempInput(event: Event): void {
@@ -129,24 +88,13 @@ function handleCurtainInput(event: Event): void {
   const target = event.target as HTMLInputElement;
   store.setCurtainOpenRatio(Number(target.value));
 }
-
-function handleResetSmart(): void {
-  for (const item of VILLA_LIGHT_CONTROLS) {
-    if (item.kind === 'roomLight') {
-      delete devices.lamps[item.key];
-    } else if (item.kind === 'mirror') {
-      devices.running[item.key] = false;
-    }
-  }
-  store.resetSmart();
-}
 </script>
 
 <template>
   <div class="smart-panel">
     <div class="hud-section">
       <div class="hud-section-head">
-        <span>一键多设备场景联动</span>
+        <span>全屋场景</span>
         <span class="hud-badge" :class="getScoreBadgeClass(store.scores.smart)">
           智慧 {{ store.scores.smart }} 分
         </span>
@@ -157,6 +105,8 @@ function handleResetSmart(): void {
           :key="mode.id"
           type="button"
           class="hud-btn"
+          :aria-pressed="store.smart.sceneMode === mode.id"
+          :disabled="store.hasActiveAlert && store.smart.sceneMode === 'emergency'"
           :class="{
             'is-primary':
               store.smart.sceneMode === mode.id && mode.id !== 'emergency',
@@ -170,9 +120,19 @@ function handleResetSmart(): void {
       </div>
     </div>
 
+    <button
+      type="button"
+      class="hud-btn"
+      @click="viewer()?.inspectSite('switch')"
+    >
+      查看客厅墙壁开关 ↗
+    </button>
+
+    <LightControls />
+
     <div class="hud-section">
       <div class="hud-section-head">
-        <span>全屋三层智能照明</span>
+        <span>全屋照明总控与卫浴镜前灯</span>
         <span
           class="hud-badge"
           :class="
@@ -211,47 +171,92 @@ function handleResetSmart(): void {
         <button
           type="button"
           class="hud-btn is-primary"
+          :disabled="isEmergencyLocked"
           @click="restoreAutoLighting()"
         >
           智能自动
         </button>
       </div>
 
-      <div class="hud-segmented" role="tablist" aria-label="照明楼层切换">
+      <div class="hud-btn-grid-3">
         <button
-          v-for="floor in VILLA_FLOOR_TABS"
-          :key="floor.id"
+          v-for="mirror in VILLA_MIRROR_LIGHTS"
+          :key="mirror.key"
           type="button"
-          role="tab"
-          class="hud-segmented-btn"
-          :class="{ 'is-active': activeFloor === floor.id }"
-          :aria-selected="activeFloor === floor.id"
-          @click="activeFloor = floor.id"
+          class="hud-chip-btn"
+          :class="{ 'is-active': Boolean(devices.running[mirror.key]) }"
+          :aria-pressed="Boolean(devices.running[mirror.key])"
+          @click="toggleMirrorLight(mirror.key)"
         >
-          <span>{{ floor.id }}</span>
-          <em class="floor-count">{{ floorActiveCounts[floor.id] }}</em>
+          {{ mirror.label }}
         </button>
       </div>
+    </div>
 
-      <div class="hud-device-grid">
+    <section class="hud-section">
+      <div class="hud-section-head">家庭提醒与晾晒</div>
+      <div class="hud-btn-grid-2">
         <button
-          v-for="item in currentFloorLights"
-          :key="item.key"
           type="button"
-          class="hud-device-chip"
-          :class="{
-            'is-on': isVillaLightOn(item, devices, store.$state),
-            'is-amber': isVillaLightOn(item, devices, store.$state),
-          }"
-          :disabled="isEmergencyLocked && item.kind === 'roomLight'"
-          @click="toggleLightItem(item)"
+          class="hud-btn is-primary"
+          :disabled="devices.meal"
+          @click="devices.meal = true"
         >
-          <span class="hud-device-chip-top">
-            <span class="hud-device-dot" />
-            <span class="hud-device-name">{{ item.label }}</span>
-          </span>
-          <span class="hud-device-state">{{ getLightModeTag(item) }}</span>
+          {{ devices.meal ? '已通知全屋' : '通知开饭' }}
         </button>
+        <button
+          type="button"
+          class="hud-btn"
+          :aria-pressed="devices.muted"
+          @click="devices.muted = !devices.muted"
+        >
+          {{ devices.muted ? '开启铃声' : '静音提醒' }}
+        </button>
+      </div>
+      <div class="hud-btn-grid-2">
+        <button
+          v-for="(label, i) in ['庭院', '西阳台', '南阳台', '屋顶']"
+          :key="label"
+          type="button"
+          class="hud-btn"
+          :aria-pressed="!!devices.open['Drying_' + (i + 1)]"
+          @click="
+            devices.open['Drying_' + (i + 1)] =
+              !devices.open['Drying_' + (i + 1)]
+          "
+        >
+          {{ label }} ·
+          {{ devices.open['Drying_' + (i + 1)] ? '收起' : '展开' }}晾衣架
+        </button>
+      </div>
+    </section>
+
+    <div class="hud-section">
+      <div class="hud-section-head">
+        <span>客厅主灯色温与遮阳暖通</span>
+      </div>
+
+      <div class="hud-toggle-row">
+        <span>
+          客厅智能照明 ·
+          {{
+            store.smart.sceneMode === 'emergency'
+              ? '应急'
+              : store.smart.livingManual
+                ? '手动'
+                : '自动'
+          }}
+        </span>
+        <button
+          type="button"
+          class="hud-switch"
+          :class="{ 'is-on': store.smart.livingLightOn }"
+          role="switch"
+          :aria-checked="store.smart.livingLightOn"
+          aria-label="客厅智能照明开关"
+          :disabled="isEmergencyLocked"
+          @click="store.toggleLivingLight()"
+        />
       </div>
 
       <div
@@ -269,7 +274,7 @@ function handleResetSmart(): void {
                   : 'none',
               }"
             />
-            客厅主灯色温
+            照明色温
             <em v-if="!store.smart.livingLightOn" class="light-off-tip">
               （开客厅灯生效）
             </em>
@@ -282,7 +287,7 @@ function handleResetSmart(): void {
           min="2700"
           max="6500"
           step="100"
-          aria-label="客厅主灯照明色温调节"
+          aria-label="照明色温调节"
           :style="{ background: physicalGradient }"
           :value="store.smart.lightColorTemp"
           @input="handleColorTempInput"
@@ -306,16 +311,10 @@ function handleResetSmart(): void {
           <span>线性 {{ lightColorMeta.linearText }}</span>
         </div>
       </div>
-    </div>
-
-    <div class="hud-section">
-      <div class="hud-section-head">
-        <span>遮阳与暖通设备</span>
-      </div>
 
       <div class="hud-range-wrap">
         <div class="hud-range-meta">
-          <span>1F 客厅电动窗帘</span>
+          <span>电动窗帘开合</span>
           <span>{{ Math.round(store.smart.curtainOpenRatio * 100) }}%</span>
         </div>
         <input
@@ -333,7 +332,10 @@ function handleResetSmart(): void {
       <div class="hud-toggle-row">
         <span>客厅变频空调</span>
         <div class="hud-switch-group">
-          <span class="hud-switch-state" :class="{ 'is-on': store.smart.acRunning }">
+          <span
+            class="hud-switch-state"
+            :class="{ 'is-on': store.smart.acRunning }"
+          >
             {{ store.smart.acRunning ? '运行中' : '已关闭' }}
           </span>
           <button
@@ -368,7 +370,7 @@ function handleResetSmart(): void {
     <button
       type="button"
       class="hud-btn hud-btn-reset"
-      @click="handleResetSmart()"
+      @click="store.resetSmart()"
     >
       重置智慧演示
     </button>
@@ -380,21 +382,6 @@ function handleResetSmart(): void {
   display: flex;
   flex-direction: column;
   gap: 8px;
-}
-
-.floor-count {
-  font-style: normal;
-  font-size: 9px;
-  padding: 0 5px;
-  border-radius: 999px;
-  background: rgba(15, 23, 42, 0.55);
-  color: var(--hud-text-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.hud-segmented-btn.is-active .floor-count {
-  background: rgba(56, 189, 248, 0.25);
-  color: #e0f2fe;
 }
 
 .temp-label-with-halo {

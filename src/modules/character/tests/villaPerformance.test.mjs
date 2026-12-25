@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
-  BufferGeometry, DirectionalLight, Float32BufferAttribute, Group, Mesh,
+  BoxGeometry, BufferGeometry, Frustum, DirectionalLight, Float32BufferAttribute, Group, Mesh,
   PerspectiveCamera, Scene, WebGLRenderTarget,
 } from 'three';
 import { createServer } from 'vite';
@@ -16,6 +16,45 @@ const server = await createServer({
 after(() => server.close());
 const { partitionTrees } = await server.ssrLoadModule('/src/modules/character/TreeLod.ts');
 const { VillaPerformance } = await server.ssrLoadModule('/src/modules/character/VillaPerformance.ts');
+
+test('frustum culling follows a replaced geometry when laundry moves after init',()=>{
+  const scene=new Scene(),perf=new VillaPerformance();
+  const original=new BoxGeometry().translate(30,0,-4);
+  const item=new Mesh(original);
+  scene.add(item);
+  const previous=item.intersectsFrustum;
+  perf.init(scene,scene);
+  const camera=new PerspectiveCamera(55,1,.1,100);
+  const frustum=new Frustum().setFromProjectionMatrix(camera.projectionMatrix);
+  assert.equal(item.intersectsFrustum(frustum),false);
+  item.geometry=new BoxGeometry().translate(0,0,-4);
+  assert.equal(item.intersectsFrustum(frustum),true);
+  perf.dispose();
+  assert.equal(item.intersectsFrustum,previous);
+  original.dispose();item.geometry.dispose();item.material.dispose();
+});
+
+test('smooth mode ignores one slow window and recovers resolution after sustained headroom',()=>{
+  const scene=new Scene(),perf=new VillaPerformance();
+  let ratio=1.25;
+  const renderer={getPixelRatio:()=>ratio,setPixelRatio:n=>{ratio=n},
+    get domElement(){return {width:1465*ratio,height:944*ratio}}};
+  perf.setSmooth(true);
+  perf.init(scene,new Group());
+  const run=(fps,seconds)=>{
+    for(let i=0;i<fps*seconds;i++){scene.onBeforeRender(renderer);perf.update(1/fps);scene.onAfterRender();}
+  };
+  run(20,2);
+  assert.equal(ratio,1.25);
+  run(20,3);
+  assert.ok(ratio<1.25);
+  const reduced=ratio;
+  run(55,4);
+  assert.equal(ratio,reduced);
+  run(55,15);
+  assert.equal(ratio,1.25);
+  perf.dispose();
+});
 
 test('night reuses the shadow sampler only during a draw and never requests an extra pass', () => {
   const scene = new Scene();

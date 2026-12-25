@@ -172,7 +172,7 @@ export function treeGeometry(seed: number, spread: number, tint: number, distant
   const foliage = new Surface();
   const axis = new Vector3(), side = new Vector3(), normal = new Vector3(), p = new Vector3();
   const color = new Color(), baseColor = new Color(tint);
-  const rows = distant ? 1 : 2;
+  const rows = 2;
   for (const node of nodes) {
     if (node.children.length || node.p.y<.22) continue;
     const phase = rand()*tau;
@@ -183,8 +183,8 @@ export function treeGeometry(seed: number, spread: number, tint: number, distant
       const lift = (j%3)*.58-.38+rand()*.62;
       axis.set(Math.cos(angle),lift,Math.sin(angle)).normalize();
       side.set(-axis.z,0,axis.x).normalize().applyAxisAngle(axis,rand()*1.75-.875);
-      const length = (distant ? .148 : .087)*(.8+.40*rand());
-      const width = length*(.78+.36*rand());
+      const length = (distant ? .133 : .087)*(.8+.40*rand());
+      const width = length*((distant ? .66 : .78)+.36*rand());
       const tile = blossom ? 3 : distant ? 2 : Math.floor(rand()*2);
       const u = (tile%2)*.5, v = Math.floor(tile/2)*.5;
       const green = baseColor.clone().lerp(new Color(blossom ? 0xfffbef : 0xc4ce66),rand()*(blossom ? .4 : .15));
@@ -194,6 +194,7 @@ export function treeGeometry(seed: number, spread: number, tint: number, distant
         for (let s=0;s<2;s++) {
           p.copy(node.p).addScaledVector(axis,length*(t-.035)).addScaledVector(side,width*(s-.5));
           p.y += length*(.19*t-.30*t*t);
+          if(distant && row===1)p.y+=length*(s===0?.072:.16);
           normal.copy(axis).multiplyScalar(.2+.54*t).addScaledVector(side,(s-.5)*.65);
           normal.y += .74;
           normal.normalize();

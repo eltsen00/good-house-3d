@@ -55,7 +55,7 @@ async function composeFurnishedHouse(viewer: HouseViewer, signal: AbortSignal): 
     const interior=new InteriorDetail(devices);
     viewer.registerModule(interior);
     viewer.registerModule(new Appliances(devices));
-    viewer.registerModule(new VillaLighting(devices,interior));
+    viewer.registerModule(new VillaLighting(devices,interior,viewer.compact));
     viewer.registerModule(new VillaLandscape());
     viewer.registerModule(new BathroomMirrors(viewer.camera));
     await viewer.prepareInterior(devices);

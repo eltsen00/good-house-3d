@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import {periods} from '@/store/lightingPolicy';
+import RoomAtlas from "../RoomAtlas.vue";
 import { computed } from 'vue';
 import { useHouseStore } from '@/store/useHouseStore';
 import type { DemoTab } from '@/types/houseState';
@@ -60,6 +62,7 @@ const scoreItems = computed<
 
 <template>
   <div class="overview-panel">
+    <RoomAtlas activity/>
     <button
       v-if="store.hasActiveAlert"
       type="button"
@@ -72,7 +75,7 @@ const scoreItems = computed<
 
     <div class="hud-section">
       <div class="hud-section-head">
-        <span>“好房子”四维实时评估</span>
+        <span>四维评估</span>
         <span class="hud-badge" :class="getScoreBadgeClass(store.overallScore)">
           综合 {{ store.overallScore }} 分
         </span>
@@ -103,7 +106,7 @@ const scoreItems = computed<
     <div class="hud-section" style="margin-top: 8px">
       <div class="hud-section-head">
         <span>全屋运行摘要</span>
-        <span class="hud-badge">{{ SCENE_MODE_LABELS[store.smart.sceneMode] }}</span>
+        <span class="hud-badge">{{store.smart.sceneMode==='home'?periods[store.smart.period!]:SCENE_MODE_LABELS[store.smart.sceneMode]}}</span>
       </div>
       <div class="hud-kpi-grid">
         <div class="hud-kpi-card">
@@ -121,9 +124,9 @@ const scoreItems = computed<
           </div>
         </div>
         <div class="hud-kpi-card">
-          <div class="hud-kpi-label">光伏 / 电网实时</div>
+          <div class="hud-kpi-label">光伏 / 电网</div>
           <div class="hud-kpi-value">
-            {{ store.green.solarPowerKw }}<span class="hud-kpi-unit">kW</span>
+            {{ store.green.solarPowerKw }}
             / {{ store.green.gridPowerUsageKw }}<span class="hud-kpi-unit">kW</span>
           </div>
         </div>

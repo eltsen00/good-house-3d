@@ -161,7 +161,7 @@ export function sanitizeSunHour(hour: number): number {
   if (!Number.isFinite(hour)) {
     return DEFAULT_SUN_HOUR;
   }
-  return roundTo(clamp(hour, SUN_HOUR_MIN, SUN_HOUR_MAX), 1);
+  return Math.round(clamp(hour, SUN_HOUR_MIN, SUN_HOUR_MAX) * 60) / 60;
 }
 
 export function sanitizeColorTemp(kelvin: number): number {
@@ -207,18 +207,19 @@ export function createDefaultComfortControls(): Pick<
 
 export function createDefaultGreenControls(): Pick<
   HouseState['green'],
-  'solarEnabled' | 'rainwaterRecycleActive' | 'energySavingMode'
+  'solarEnabled' | 'rainwaterRecycleActive' | 'energySavingMode' | 'raining' | 'fastIrrigation' | 'tankLitres' | 'tankCapacity' | 'irrigationRate' | 'collectionRate' | 'overflowRate'
 > {
   return {
     solarEnabled: true,
     rainwaterRecycleActive: false,
+    raining:false,fastIrrigation:false,tankLitres:315,tankCapacity:400,irrigationRate:0,collectionRate:0,overflowRate:0,
     energySavingMode: false,
   };
 }
 
 export function createDefaultSmart(): HouseState['smart'] {
   return {
-    sceneMode: 'home',
+    sceneMode: 'home',period:'day',livingManual:false,
     livingLightOn: false,
     lightColorTemp: DEFAULT_LIGHT_COLOR_TEMP,
     curtainOpenRatio: DEFAULT_CURTAIN_OPEN_RATIO,
@@ -336,12 +337,15 @@ function getOutdoorNoiseDb(hour: number): number {
   return 44;
 }
 
-export function computeComfortMetrics(state: HouseState): ComfortMetrics {
+export function computeComfortMetrics(state: HouseState, {passive=false,naturalOnly=false,referenceGlass=false}:{passive?:boolean;naturalOnly?:boolean;referenceGlass?:boolean}={}): ComfortMetrics {
   const sunGeom = computeSunGeometry(state.comfort.sunHour);
   const solarFactor = clamp(sunGeom.irradianceWm2 / 820, 0, 1);
   const outdoorTemp = getOutdoorTemp(sunGeom.hour);
-  const { windowOpen, ecoWindowEnabled } = state.comfort;
-  const { curtainOpenRatio, acRunning, livingLightOn, lightColorTemp } = state.smart;
+  const { ecoWindowEnabled } = state.comfort;
+  const { curtainOpenRatio, livingLightOn, lightColorTemp } = state.smart;
+  // Passive reference for rooms outside the living-room AC and window.
+  const windowOpen=!passive && state.comfort.windowOpen;
+  const acRunning=!passive && state.smart.acRunning;
   const { energySavingMode } = state.green;
   const { fireAlarmActive } = state.safety;
 
@@ -401,7 +405,7 @@ export function computeComfortMetrics(state: HouseState): ComfortMetrics {
 
   // Geometric optics illuminance: diffuse sky + Lambert direct N·L * curtain & glass transmittance
   const naturalTransmission =
-    (0.22 + 0.78 * curtainOpenRatio) *
+    (referenceGlass ? 1 : 0.22 + 0.78 * curtainOpenRatio) *
     (windowOpen ? 1.08 : 0.96) *
     (effectiveEcoWindow ? 0.95 : 1.0);
   const diffuseSkyLux =
@@ -418,7 +422,7 @@ export function computeComfortMetrics(state: HouseState): ComfortMetrics {
   const lightLinear = kelvinToLinearRgb(sanitizeColorTemp(lightColorTemp));
   const relativeLuminance =
     0.2126 * lightLinear.r + 0.7152 * lightLinear.g + 0.0722 * lightLinear.b;
-  const artificialLux = livingLightOn ? 235 * (0.72 + 0.28 * relativeLuminance) : 0;
+  const artificialLux = livingLightOn && !naturalOnly ? 235 * (0.72 + 0.28 * relativeLuminance) : 0;
 
   return {
     indoorTemp: roundTo(clamp(indoorTemp, 14, 45), 1),

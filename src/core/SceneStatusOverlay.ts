@@ -12,6 +12,7 @@
 import type { ScenePhase } from './HouseScene';
 
 export interface NavigationControl {
+  compact?(): boolean;
   smooth?(): boolean;
   setSmooth?(enabled:boolean): void;
   thirdPerson?(): boolean;
@@ -41,6 +42,7 @@ const PANEL_BASE = {
 
 export class SceneStatusOverlay {
   private readonly root: HTMLDivElement;
+  private readonly controls = document.createElement('div');
   private readonly card: HTMLDivElement;
   private readonly title: HTMLParagraphElement;
   private readonly detail: HTMLParagraphElement;
@@ -100,25 +102,9 @@ export class SceneStatusOverlay {
 
     this.walkButton = document.createElement('button');
     this.walkButton.type = 'button';
-    Object.assign(this.walkButton.style, {
-      position: 'absolute',
-      right: '16px',
-      bottom: '16px',
-      display: 'none',
-      padding: '8px 14px',
-      borderRadius: '999px',
-      border: '1px solid rgba(148, 163, 184, 0.4)',
-      background: 'rgba(8, 18, 30, 0.82)',
-      color: 'var(--hud-text, #e2ecf8)',
-      font: '12px/1 system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif',
-      cursor: 'pointer',
-      pointerEvents: 'auto',
-    });
     this.viewButton = this.walkButton.cloneNode(false) as HTMLButtonElement;
-    this.viewButton.style.bottom = '60px';
     this.viewButton.title = 'V 切换视角，WASD 移动，按住 Shift 跑步，空格跳跃';
     this.qualityButton = this.walkButton.cloneNode(false) as HTMLButtonElement;
-    this.qualityButton.style.bottom = '104px';
     this.qualityButton.addEventListener('click', () => {
       const controls=this.options.navigation;
       controls.setSmooth?.(!controls.smooth?.());
@@ -129,45 +115,45 @@ export class SceneStatusOverlay {
     document.addEventListener('keydown', this.onKeyDown);
 
     this.card.append(this.title, this.detail, this.retryButton);
-    this.root.append(this.card, this.walkButton, this.viewButton, this.qualityButton);
+    const controls = this.controls;
+    controls.hidden = true;
+    controls.setAttribute('role', 'group');
+    controls.setAttribute('aria-label', '画质、视角与漫游');
+    controls.className = 'scene-tools';
+    controls.append(this.qualityButton, this.viewButton, this.walkButton);
+    this.root.append(this.card, controls);
     parent.append(this.root);
   }
 
   private syncQuality(): void {
     const smooth=this.options.navigation.smooth?.();
-    this.qualityButton.textContent=smooth ? '画质 · 流畅' : '画质 · 精细';
+    this.qualityButton.textContent=smooth ? (this.options.navigation.compact?.() ? '画质 · 轻量' : '画质 · 流畅') : '画质 · 精细';
     this.qualityButton.title=smooth ? '切换至精细画质，提升分辨率与抗锯齿' : '切换至流畅画质，减少切换房间时的渲染负担';
   }
 
   setPhase(phase: ScenePhase, detail?: string): void {
-    this.qualityButton.style.display=this.options.navigation.setSmooth &&
-      (phase==='ready' || phase==='degraded') ? 'block' : 'none';
+    this.controls.hidden = phase !== 'ready' && phase !== 'degraded';
+    this.qualityButton.hidden = !this.options.navigation.setSmooth;
+    this.viewButton.hidden = !this.options.navigation.toggleView;
     this.syncQuality();
-    this.viewButton.style.display = this.options.navigation.toggleView &&
-      (phase === 'ready' || phase === 'degraded') ? 'block' : 'none';
     if (phase === 'ready') {
       this.hideCard();
-      this.walkButton.style.display = 'block';
       this.syncWalkLabel();
       return;
     }
     if (phase === 'degraded') {
-      this.walkButton.style.display = 'block';
       this.syncWalkLabel();
       this.showCard('三维场景已降级运行', detail ?? '部分子模块未挂载', { autoHideMs: 9000 });
       return;
     }
     if (phase === 'error') {
-      this.walkButton.style.display = 'none';
       this.showCard('三维场景未启动', detail ?? '未知错误', { retry: true, tone: 'error' });
       return;
     }
     if (phase === 'disposed') {
-      this.walkButton.style.display = 'none';
       this.hideCard();
       return;
     }
-    this.walkButton.style.display = 'none';
     this.showCard(phase === 'mounting' ? '正在创建三维视口…' : '正在加载三维场景…', detail ?? '');
   }
 
@@ -184,7 +170,7 @@ export class SceneStatusOverlay {
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
     if (event.code === 'KeyV' && !event.defaultPrevented && !event.repeat &&
-        !event.altKey && !event.ctrlKey && !event.metaKey && this.viewButton.style.display === 'block' &&
+        !event.altKey && !event.ctrlKey && !event.metaKey && !this.controls.hidden && !this.viewButton.hidden &&
         !(event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.closest('input, textarea, select')))) {
       event.preventDefault();
       this.toggleView();

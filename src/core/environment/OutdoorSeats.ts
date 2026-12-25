@@ -4,6 +4,7 @@ import {
 import type { Group, Object3D } from 'three';
 import type { WalkController } from '../navigation/WalkController';
 import type { Finish, Point } from './InteriorParts';
+import { forecourt, patioSeatX, patioSeatZ } from './EntryGrade';
 import { Trim, type Palette } from './Trim';
 
 function cup(p:Trim,m:Palette,x:number,y:number,z:number){
@@ -19,39 +20,69 @@ function pipe(p:Trim,m:Finish,points:Point[],radius:number,closed=false){
   p.add(m,new TubeGeometry(curve,closed?48:24,radius,7,closed));
 }
 
-function terrace(p:Trim,m:Palette){
-  for(const x of [4.62,6.24]){
-    for(const s of [-1,1]){
-      p.box(m.nut,[x+s*.35,7.545,3.421],[.096,.013,.794]);
-      for(let i=0;i<9;i++)
-        p.strip(m.oak,x+s*.401,7.357,3.073+i*.085,.01,.34,.034);
+// Water can drain through the slats and the woven backs. The three
+// exported seating sets share the same layout and collision footprints.
+function outdoorSet(parent:Group,m:Palette,name:string,x:number,y:number,z:number){
+  const p=new Trim(name==='Courtyard_Lounge'?name:'Outdoor_'+name,parent);
+  if(name!=='Courtyard_Lounge')p.group.userData.deviceKey=name;
+  p.group.position.set(x,y,z);
+  function bench(cx:number,cz:number,width:number,dir:number){
+    const half=width/2;
+    const back=(i:number,t:number):Point=>[cx+half*i,.38+.475*t,
+      cz-dir*(.325-.108*i*i+.082*t)];
+    for(const side of [-1,1]){
+      const dx=cx+side*(half-.04);
+      for(const end of [-1,1]){
+        const at=cz+end*.267;
+        p.add(m.ink,new CylinderGeometry(.023,.015,.393,12).rotateZ(side*.097)
+          .rotateX(-end*.1).translate(dx,.195,at));
+        p.disc(m.steel,dx+side*.019,.013,at+end*.019,.016,.018);
+      }
+      p.strip(m.ink,dx,.369,cz,.036,.047,.687);
+      p.box(m.nut,[dx,.606,cz],[.067,.043,.681],.019);
+      for(const end of [-1,1])p.disc(m.ink,dx,.492,cz+end*.262,.013,.228);
+      for(let i=0;i<11;i++)p.disc(m.oak,dx,.493,cz+(i-5)*.046,.006,.208);
+      const path=Array.from({length:13},(_,k)=>back(.955*side,k/12));
+      pipe(p,m.nut,path,.021);
     }
-  }
-  // Continuous piping over rounded cushion edges.
-  for(const x of [4.62,6.24,4.714,5.43,6.146]){
-    const chair=x===4.62 || x===6.24;
-    const z=chair?3.4:1.02;
-    const points:Point[]=[];
-    for(let i=0;i<48;i++){
-      const t=Math.PI*i/24;
-      const edge=(a:number)=>Math.sign(a)*Math.pow(Math.abs(a),.18);
-      points.push([x+edge(Math.sin(t))*(chair?.29:.353),7.37,z+edge(Math.cos(t))*.346]);
+    for(let j=0;j<10;j++)
+      p.box(j%3===1?m.nut:m.oak,[cx,.409,cz+(j-4.5)*.066],[width-.065,.038,.057],.008);
+    for(const t of [0,1])pipe(p,m.nut,Array.from({length:21},(_,i)=>back((i-10)*.096,t)),.023);
+    // Over-under cane work follows the curve of the back rail.
+    const count=Math.floor(width/.035);
+    for(let i=1;i<count;i++){
+      const u=(2*i/count-1)*.95;
+      const line=Array.from({length:13},(_,j)=>{
+        const a=back(u,j/12);
+        a[2]+=((j+i)%2?1:-1)*.005;
+        return a;
+      });
+      p.add(m.oak,new TubeGeometry(new CatmullRomCurve3(line.map(a=>new Vector3(...a))),18,.006,5));
     }
-    pipe(p,m.linen,points,.004,true);
+    for(let i=1;i<12;i++)pipe(p,i%4===0?m.jade:m.nut,
+      Array.from({length:15},(_,j)=>back((j/7-1)*.956,i/12)),.006);
   }
-  p.box(m.nut,[5.134,7.387,2.23],[.461,.02,.332],.01);
-  for(const s of [-1,1]){
-    p.strip(m.oak,5.134,7.403,2.23+s*.16,.459,.02,.011);
-    p.strip(m.oak,5.134+s*.224,7.403,2.23,.011,.02,.31);
-    cup(p,m,5.134+s*.102,7.397,2.23+s*.038);
-  }
+  bench(0,-1.16,2.31,1);
+  for(const d of [-1,1])bench(d*.81,1.174,.766,-1);
+  for(const a of [-1,1])for(const b of [-1,1])p.disc(m.ink,a*.418,.198,b*.166,.02,.396);
+  p.box(m.nut,[0,.39,0],[1.04,.065,.49],.024);
+  p.box(m.linen,[0,.428,0],[1.112,.036,.552],.017);
+  for(const s of [-1,1])cup(p,m,s*.262,.446,s*.075);
   p.finish();
 }
 
-export function balconyFurniture(root:Object3D,parent:Group,m:Palette){
-  if(root.getObjectByName('Loggia_Lounge'))terrace(new Trim('TerraceTea',parent),m);
+export function balconyFurniture(root:Object3D,parent:Group,m:Palette,undo:(()=>void)[]=[]){
+  for(const [name,x,y,z] of [['Courtyard_Lounge',patioSeatX,forecourt,patioSeatZ],
+    ['Loggia_Lounge',5.43,6.95,2.23],['Roof_Terrace_Lounge',5.36,10.218,-2.76]] as const){
+    const stock=root.getObjectByName(name);
+    if(!stock)continue;
+    const visible=stock.visible;
+    stock.visible=false;
+    undo.push(()=>{stock.visible=visible;});
+    outdoorSet(parent,m,name,x,y,z);
+  }
   if(!root.getObjectByName('Balcony_2F_East_Floor'))return;
-  const floor=3.77, cx=5.08, cz=6.89;
+  const floor=3.627, cx=5.08, cz=6.89;
   const pieces=new Trim('BalconyTea',parent);
   pieces.group.position.set(cx,floor,cz);
   pieces.disc(m.ink,0,.014,0,.204,.028);
@@ -68,8 +99,11 @@ export function balconyFurniture(root:Object3D,parent:Group,m:Palette){
         .rotateX(k*.12).translate(-s*.189,.202,-k*.189));
     }
     seat.disc(m.nut,0,.393,0,.305,.044);
-    seat.add(m.jade,new LatheGeometry([[0,0],[.258,0],[.28,.014],[.281,.062],
-      [.268,.084],[.194,.091],[0,.093]].map(([r,h])=>new Vector2(r,h)),48).translate(0,.414,0));
+    seat.add(m.jade,new TorusGeometry(.28,.014,8,48).rotateX(Math.PI/2).translate(0,.422,0));
+    for(let i=-5;i<=5;i++){
+      const span=2*Math.sqrt(.285**2-(i*.05)**2);
+      seat.box(m.oak,[0,.424,i*.05],[span,.026,.041],.007);
+    }
     const frame=(t:number,y:number):Point=>{
       const a=t*1.86, radius=.28+.044*y;
       return [radius*Math.sin(a),.402+y*(.272+.161*Math.cos(a)),-radius*Math.cos(a)];

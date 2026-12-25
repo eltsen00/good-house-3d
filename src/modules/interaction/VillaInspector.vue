@@ -14,7 +14,7 @@ const control = computed(() => item.value?.control);
 const panel = computed<DemoTab | undefined>(() => {
   switch (control.value) {
     case 'window': return 'comfort';
-    case 'lamp': case 'curtain': case 'ac': return 'smart';
+    case 'meal': case 'rack': case 'roomLight': case 'wallSwitch': case 'lamp': case 'curtain': case 'ac': return 'smart';
     case 'solar': case 'rain': case 'battery': return 'green';
     case 'smoke': case 'alarm': case 'entry': case 'resident': return 'safety';
     default: return undefined;
@@ -27,8 +27,11 @@ const status = computed(() => {
   switch (control.value) {
     case 'fridge': case 'drawer': case 'cupboard':
       return devices.blocked[key] ? '前方有阻挡，请后退再试' : devices.open[key] ? '已打开' : '已关闭';
+    case 'treadmill': return devices.running[key] ? '运行中 · 4.0 km/h' : '待机';
     case 'hood': return devices.running[key] ? '排烟中 · 灶台灯已亮' : '待机';
     case 'mirror': return devices.running[key] ? '镜前灯已亮' : '镜前灯已关';
+    case 'meal': return devices.meal ? '全屋已通知' : '待机';
+    case 'rack': return devices.open[key] ? '已展开' : '已收起';
     case 'fan': return devices.running[key] ? '换气中' : '已关闭';
     case 'door': return devices.blocked[key] ? '门口有阻挡，请让开后重试' :
       (devices.open[key] ?? startsOpen(key)) ? '开启' : '关闭';
@@ -41,7 +44,7 @@ const status = computed(() => {
     case 'window':
       return [comfort.windowOpen ? '通风中' : '已关窗', comfort.windowOpen ? '隔音暂停' : comfort.ecoWindowEnabled ? '节能隔音窗' : '普通窗',
         comfort.indoorTemp+' °C', comfort.noiseDb+' dB'].join('  ·  ');
-    case 'lamp': return (smart.livingLightOn ? '已开启' : '已关闭')+'  ·  '+smart.lightColorTemp+' K';
+    case 'wallSwitch': case 'lamp': return (smart.livingLightOn ? '已开启' : '已关闭')+'  ·  '+smart.lightColorTemp+' K';
     case 'curtain': return '窗帘开合度 '+Math.round(smart.curtainOpenRatio*100)+'%';
     case 'solar': case 'battery':
       return (green.solarEnabled ? '光伏已启用' : '光伏已停用')+'  ·  '+green.solarPowerKw.toFixed(2)+' kW';
@@ -62,7 +65,7 @@ function escape(event: KeyboardEvent) {
 }
 function adjust(event: Event) {
   const value = (event.target as HTMLInputElement).valueAsNumber;
-  if (control.value === 'lamp') store.setLightColorTemp(value);
+  if (control.value === 'lamp'||control.value==='wallSwitch') store.setLightColorTemp(value);
   if (control.value === 'curtain') store.setCurtainOpenRatio(value / 100);
   if (control.value === 'drape' && item.value) devices.curtains[item.value.source] = value / 100;
 }
@@ -89,8 +92,8 @@ onUnmounted(() => window.removeEventListener('keydown', escape));
       <button class="hud-btn is-primary" @click="store.toggleWindowOpen()">{{ store.comfort.windowOpen ? '关闭窗户' : '开窗通风' }}</button>
       <button class="hud-btn" @click="store.toggleEcoWindowEnabled()">{{ store.comfort.ecoWindowEnabled ? '换普通窗' : '换节能隔音窗' }}</button>
     </div>
-    <div v-else-if="control === 'lamp'" class="vi-row">
-      <button class="hud-btn is-primary" @click="store.toggleLivingLight()">{{ store.smart.livingLightOn ? '关灯' : '开灯' }}</button>
+    <div v-else-if="control === 'lamp' || control === 'wallSwitch'" class="vi-row">
+      <button class="hud-btn is-primary"  :disabled="store.smart.sceneMode==='emergency'" @click="store.toggleLivingLight()">{{ store.smart.livingLightOn ? '关灯' : '开灯' }}</button>
       <label>暖<input aria-label="客厅灯色温" type="range" min="2700" max="6500" step="100"
         :value="store.smart.lightColorTemp" @input="adjust">冷</label>
     </div>
@@ -100,7 +103,7 @@ onUnmounted(() => window.removeEventListener('keydown', escape));
     </div>
     <div v-else-if="control === 'roomLight'" class="vi-row">
       <button class="hud-btn is-primary" :disabled="!action" @click="devices.toggle(item)">{{ action || '应急照明' }}</button>
-      <button class="hud-btn" @click="delete devices.lamps[item.source]">恢复自动</button>
+      <button class="hud-btn" :disabled="store.smart.sceneMode==='emergency'" @click="delete devices.lamps[item.source]">恢复自动</button>
     </div>
     <button v-else-if="control === 'solar'" class="hud-btn is-green" @click="store.toggleSolarEnabled()">
       {{ store.green.solarEnabled ? '关闭光伏' : '开启光伏' }}

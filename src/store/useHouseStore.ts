@@ -1,3 +1,5 @@
+import { periodAt } from './lightingPolicy';
+const backups = new WeakMap<object,{smart:HouseState['smart']; window:boolean; saving:boolean}>();
 import { defineStore } from 'pinia';
 import type {
   CharacterAction,
@@ -83,22 +85,31 @@ export const useHouseStore = defineStore('house', {
 
   actions: {
     recalculateDerivedState(): void {
+      const smart=this.smart;
+      smart.period=periodAt(this.comfort.sunHour,smart.period);
+      if(smart.sceneMode==='emergency') smart.livingLightOn=true;
+      else if(!smart.livingManual) smart.livingLightOn=smart.sceneMode==='home' && smart.period==='evening';
       recomputeDerivedHouseState(this.$state);
     },
 
     exitEmergencySceneIfActive(): void {
-      if (this.smart.sceneMode !== 'emergency') {
+      if (this.smart.sceneMode !== 'emergency'||this.hasActiveAlert) {
         return;
       }
-      this.smart = createDefaultSmart();
-      if (prevWindowOpenBeforeScene !== null) {
-        this.comfort.windowOpen = prevWindowOpenBeforeScene;
-        prevWindowOpenBeforeScene = null;
+      const backup=backups.get(this);
+      this.smart=backup?.smart ?? createDefaultSmart();
+      if(backup){
+        this.comfort.windowOpen=backup.window;
+        this.green.energySavingMode=backup.saving;
+        backups.delete(this);
       }
-      if (prevEnergySavingBeforeScene !== null) {
-        this.green.energySavingMode = prevEnergySavingBeforeScene;
-        prevEnergySavingBeforeScene = null;
-      }
+      this.recalculateDerivedState();
+    },
+
+    restoreAutomatic():void {
+      if(this.smart.sceneMode==='emergency')return;
+      this.smart.livingManual=false;
+      this.recalculateDerivedState();
     },
 
     // --- Common HUD & viewport state ---
@@ -249,17 +260,22 @@ export const useHouseStore = defineStore('house', {
 
     // --- Smart module ---
     applySceneMode(mode: SmartSceneMode): void {
+      if(this.smart.sceneMode==='emergency') {
+        if(mode==='emergency'||this.hasActiveAlert)return;
+        this.exitEmergencySceneIfActive();
+      }
+      if(mode==='emergency') backups.set(this,{smart:{...this.smart},window:this.comfort.windowOpen,saving:this.green.energySavingMode});
       const patch = getScenePresetPatch(mode, this.comfort.sunHour);
       this.smart = { ...patch.smart };
 
       if (patch.windowOpen !== undefined) {
-        if (prevWindowOpenBeforeScene === null) {
+        if (mode!=='emergency' && prevWindowOpenBeforeScene === null) {
           prevWindowOpenBeforeScene = this.comfort.windowOpen;
         }
         this.comfort.windowOpen = patch.windowOpen;
       }
       if (patch.energySavingMode !== undefined) {
-        if (prevEnergySavingBeforeScene === null) {
+        if (mode!=='emergency' && prevEnergySavingBeforeScene === null) {
           prevEnergySavingBeforeScene = this.green.energySavingMode;
         }
         this.green.energySavingMode = patch.energySavingMode;
@@ -275,6 +291,8 @@ export const useHouseStore = defineStore('house', {
     },
 
     setLivingLightOn(on: boolean): void {
+      if(this.smart.sceneMode==='emergency')return;
+      this.smart.livingManual=true;
       this.smart.livingLightOn = on;
       this.recalculateDerivedState();
     },
@@ -334,12 +352,15 @@ export const useHouseStore = defineStore('house', {
 
     resetGreen(): void {
       prevEnergySavingBeforeScene = null;
-      Object.assign(this.green, createDefaultGreenControls());
-      this.green.waterSavedLiters = 0;
+      Object.assign(this.green, createDefaultGreenControls(), {
+        waterSavedLiters: 0,
+      });
       this.recalculateDerivedState();
     },
 
     resetSmart(): void {
+      if(this.smart.sceneMode==='emergency' && this.hasActiveAlert)return;
+      this.exitEmergencySceneIfActive();
       this.smart = createDefaultSmart();
       if (prevEnergySavingBeforeScene !== null) {
         this.green.energySavingMode = prevEnergySavingBeforeScene;
@@ -359,6 +380,7 @@ export const useHouseStore = defineStore('house', {
     },
 
     resetAll(): void {
+      backups.delete(this);
       clearEmergencyTimer();
       clearSceneSnapshots();
       const preservedFps = sanitizeFps(this.fps);

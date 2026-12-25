@@ -60,11 +60,16 @@ export function studyStation(root:Object3D,parent:Group,undo:Undo){
   const page=finish(0xffffff);
   const map=page.map=sketch();
   undo.push(()=>map.dispose());
+  const lamp=new Parts('Light_StudyDesk',parts.group);
+  const diffuser=finish(0xfff1d8);
+  diffuser.emissive.setHex(0xffdeaa);
+  diffuser.emissiveIntensity=0;
+  let batch=lamp;
   function rod(m:Finish,a:Point,b:Point,r:number,r2=r){
     const axis=new Vector3(...b).sub(new Vector3(...a));
     const geo=new CylinderGeometry(r2,r,axis.length(),16);
     geo.applyQuaternion(new Quaternion().setFromUnitVectors(new Vector3(0,1,0),axis.normalize()));
-    parts.add(m,geo.translate((a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2));
+    batch.add(m,geo.translate((a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2));
   }
   // Two pinned arms, tension links and a turned enamel shade.
   const base=-.425;
@@ -83,9 +88,12 @@ export function studyStation(root:Object3D,parent:Group,undo:Undo){
   rod(sage,[-.293,.49,-.163],[-.293,.455,-.163],.023);
   const profile=[[.002,.016],[.041,.016],[.048,.008],[.051,-.026],[.068,-.062],[.101,-.105],
     [.102,-.112],[.097,-.113],[.063,-.063],[.045,-.026],[.041,.008],[.002,.009]] as const;
-  parts.add(sage,new LatheGeometry(profile.map(([r,y])=>new Vector2(r,y)),48)
+  lamp.add(sage,new LatheGeometry(profile.map(([r,y])=>new Vector2(r,y)),48)
     .rotateZ(.36).rotateX(-.32).translate(-.293,.454,-.163));
-  rod(paper,[-.265,.392,-.141],[-.287,.448,-.161],.029,.015);
+  lamp.add(diffuser,new CylinderGeometry(.088,.088,.006,40)
+    .translate(0,-.105,0).rotateZ(.36).rotateX(-.32).translate(-.293,.454,-.163));
+  lamp.finish();
+  batch=parts;
 
   parts.box(sage,[0,.005,0],[.465,.01,.315],.005);
   for(const s of [-1,1])parts.box(paper,[s*.113,.016,0],[.22,.015,.303],.003);
@@ -109,4 +117,5 @@ export function studyStation(root:Object3D,parent:Group,undo:Undo){
     rod(wood,[x,h,z],[x,h+.015,z],.005,.0006);
   }
   parts.finish();
+  return diffuser;
 }

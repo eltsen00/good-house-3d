@@ -17,7 +17,7 @@ const slides: Record<string, number> = {
   Door_Bath_East: -.946, Door_Bath_Main: -.946, Door_Bath_Senior: .788,
   Door_Garage_Internal: 1.035, Door_Roof: 1.18,
   Door_Balcony_FamilyRoom: -1.294, Door_Balcony_Bedroom_2F_West: 1.037,
-  Door_Balcony_MasterSuite: 1.294, Door_SkyLounge: -1.214,
+  Door_Balcony_MasterSuite: 1.294, Door_SkyLounge: -1.214, Door_GardenRoom: -.98,
 };
 const hinge = 'Entry_Door', shutter = 'Garage_Door_Main';
 
@@ -172,12 +172,21 @@ export class VillaDoors implements FeatureModule {
   readonly leaves: Leaf[] = [];
   private readonly undo: (()=>void)[] = [];
   private readonly point = new Vector3();
+  private readonly gardenOpening = new Box3();
 
   constructor(private readonly devices: VillaDevices, private readonly walker: WalkController) {}
 
   init(_scene: Scene, root: Object3D) {
     root.updateWorldMatrix(true,true);
     seniorEntrance(root,this.walker,this.undo);
+    const glazing=root.getObjectByName('Window_LivingRoom_Glass');
+    if(glazing){
+      // Keep the E action available across the empty centre after sliding.
+      this.gardenOpening.setFromObject(glazing,true);
+      const inset=(this.gardenOpening.max.x-this.gardenOpening.min.x)*.28;
+      this.gardenOpening.min.x+=inset;
+      this.gardenOpening.max.x-=inset;
+    }
     for (const key of [hinge,shutter,...Object.keys(slides)]) {
       const frame = root.getObjectByName(key);
       if(!frame) continue;
@@ -203,6 +212,10 @@ export class VillaDoors implements FeatureModule {
       if (!leaf.progress || !ray.intersectBox(leaf.portal,this.point)) continue;
       const distance = ray.origin.distanceTo(this.point);
       if (distance < limit && (!eye || eye.distanceTo(this.point) <= 2.3)) { result = leaf.key; limit = distance; }
+    }
+    if(!this.gardenOpening.isEmpty() && ray.intersectBox(this.gardenOpening,this.point)
+      && ray.origin.distanceTo(this.point)<limit && (!eye || eye.distanceTo(this.point)<=2.3)){
+      return 'Window_LivingRoom_Frame';
     }
     return result;
   }
@@ -243,6 +256,7 @@ export class VillaDoors implements FeatureModule {
     for (const leaf of this.leaves) leaf.place(leaf.key===shutter ? 0 : 1);
     for (const restore of this.undo.reverse()) restore();
     for (const leaf of this.leaves) leaf.group.removeFromParent();
+    this.gardenOpening.makeEmpty();
     this.undo.length = this.leaves.length = 0;
   }
 }

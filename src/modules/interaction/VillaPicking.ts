@@ -1,5 +1,6 @@
 import { Box3, BoxGeometry, InstancedMesh, Mesh, MeshBasicMaterial, SkinnedMesh, Vector3 } from 'three';
 import type { Intersection, Object3D, Raycaster } from 'three';
+import { bathCeilings } from '../character/FixtureLayout';
 import { byNode, villaItems } from './VillaCatalog';
 import type { VillaItem } from './VillaCatalog';
 
@@ -13,7 +14,7 @@ function piece(group: string, p: Vector3): string | undefined {
   const { x, y, z } = p;
   switch (group) {
     case 'FlowerBoxes_Site_Root':
-      return x < -5 ? 'Planter_West' : x < 0 ? 'Planter_Entry' : x < 7 ? 'Planter_Window' : 'Planter_East';
+      return x < 0 ? 'Planter_West' : x < 7 ? 'Planter_Window' : 'Planter_East';
     case 'Window_East_1':
       return z < 0 ? 'Window_Bedroom_1F_Senior' : z < 2 ? 'Window_Narrow_1' : group;
     case 'Window_East_2':
@@ -53,9 +54,9 @@ function piece(group: string, p: Vector3): string | undefined {
       if (x > 2.44 && x < 4.49 && z < -.20 && y < 4.32) return 'Family_Lounge_Console';
       break;
     case 'Courtyard_Lounge':
-      if (z < 8.65) return 'PatioSofa';
-      if (z < 9.79) return 'PatioTable';
-      return x < 3.25 ? 'PatioWest' : 'PatioEast';
+      if (z < 9.03) return 'PatioSofa';
+      if (z < 10.17) return 'PatioTable';
+      return x < 2.88 ? 'PatioWest' : 'PatioEast';
   }
 }
 
@@ -155,6 +156,10 @@ export class VillaPicking {
       const direct = byNode.get(node.name);
       if (direct) {
         if (node.name.startsWith('Bath_Vanity_')) {
+          const lamp=bathCeilings.find(l=>'Bath_Vanity_'+l.name===node.name);
+          if(lamp && hit.point.y>=lamp.y-.04 && lamp.z.some((z,i)=>
+            Math.hypot(hit.point.x-(i && 'secondX' in lamp?lamp.secondX:lamp.x),hit.point.z-z)<.18))
+            return byNode.get('Light_Bath_'+lamp.name);
           const mirror = byNode.get(node.name.replace('Vanity','Mirror'));
           const b = mirror?.bounds;
           const {x,y,z} = hit.point;
@@ -203,6 +208,21 @@ export class VillaPicking {
         if (top) target.position.y = ceiling-.08;
         target.updateMatrixWorld();
       }
+      if(item.source==='Light_Dining' || item.source==='Light_Reading'){
+        const wall=hit.point.y<1.6;
+        if(item.source==='Light_Dining'&&!wall){
+          target.position.set(-4.75,2.11,-1.39);
+          target.scale.set(1.78,.34,.39);
+        }else{
+          target.position.copy(hit.point);
+          target.scale.set(wall?.17:.82,wall?.18:.23,wall?.06:.82);
+        }
+        target.updateMatrixWorld();
+      }
+      if(item.source.startsWith('Light_Bath_')){
+        target.position.copy(hit.point);
+        target.updateMatrixWorld();
+      }
       if (glass && item.source.startsWith('Window_')) {
         pane ??= { target, hit };
         continue;
@@ -241,8 +261,9 @@ export class VillaPicking {
   }
 
   trackMoving(object: Object3D | null): void {
-    if (object && ['door','fridge','drawer','cupboard'].includes(villaItems.get(object.name)?.control ?? '')) {
-      const moving = this.root.getObjectByName('Moving_' + object.name.slice(6));
+    if (object && ['door','fridge','drawer','cupboard','rack'].includes(villaItems.get(object.name)?.control ?? '')) {
+      const id=object.name.slice(6);
+      const moving = this.root.getObjectByName(id.startsWith('Drying_') ? id : 'Moving_' + id);
       if (moving) {
         this.box.setFromObject(moving);
         this.box.getSize(object.scale);
