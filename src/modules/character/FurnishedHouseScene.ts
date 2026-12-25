@@ -20,13 +20,10 @@ const PRESETS: CameraPresets = {
   overview: { position: [15.4, 12.9, 23.8], target: [0, 4.4, 2.45] },
   living: { position: [0.46, 1.659, 4.633], target: [3.81, 1.22, 0.54] },
   kitchen: { position: [-2.526, 1.83, -0.342], target: [-4.977, 1.165, -3.68] },
-  bedroom: { position: [-2.83, 8.449, -0.335], target: [-4.92, 8.111, -4.14] },
+  bedroom: { position: [-3.07, 5.224, -0.85], target: [-4.72, 4.865, -4.44] },
   roof: { position: [13.8, 16.8, 14.4], target: [1.6, 9.3, 0.35] },
 };
 
-const RAIN_GARDEN_VIEW: CameraPresets['overview'] = {
-  position: [14.56, 5.32, 4.57], target: [8.68, 0.79, 2.38],
-};
 
 const SHADOW_CASTERS = [
   'Site_Tree_Canopies',
@@ -104,14 +101,14 @@ export async function mountFurnishedHouse(viewer: HouseViewer, signal: AbortSign
   signal.throwIfAborted();
   const panorama = new EXRLoader().createDataTexture(daylightBytes);
   viewer.registerModule(new VillaDaylight(panorama));
-  viewer.registerModule(new BedroomLighting(viewer.camera));
+  viewer.registerModule(new BedroomLighting(viewer.camera,()=>viewer.privateLightTarget));
 
   const loader = new ModelLoader();
   let residentModel: LoadedModel | undefined;
   let interiorField: Awaited<ReturnType<typeof loadInteriorField>> | undefined;
   let furniture: LoadedFurniturePlacement[] = [];
   try {
-    residentModel = await loader.loadUrl(`${baseUrl}models/character/resident.glb`, signal);
+    residentModel = await loader.loadUrl(`${baseUrl}models/character/lin.glb`, signal);
     signal.throwIfAborted();
     interiorField = await loadInteriorField(baseUrl, signal);
     signal.throwIfAborted();
@@ -137,13 +134,7 @@ export async function mountFurnishedHouse(viewer: HouseViewer, signal: AbortSign
   const solar = new SolarPowerFlow();
   const rain = new GardenRainwater(() => {
     if (viewer.getMetrics().navigationMode === 'walk') return;
-    // CameraRig snapshots the pose synchronously. Keep the five normal presets intact.
-    presets.overview = RAIN_GARDEN_VIEW;
-    try {
-      viewer.goToPreset('overview', 0);
-    } finally {
-      presets.overview = PRESETS.overview;
-    }
+    viewer.inspectSite('water');
   });
   viewer.registerModule(solar);
   viewer.registerModule(rain);

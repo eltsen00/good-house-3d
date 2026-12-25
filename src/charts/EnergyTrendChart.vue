@@ -20,11 +20,35 @@ useEChart(chartRef, (): HouseChartOption => {
     tooltip: {
       trigger: 'axis',
       confine: true,
-      backgroundColor: 'rgba(9, 19, 34, 0.92)',
+      backgroundColor: 'rgba(9, 19, 34, 0.94)',
       borderColor: 'rgba(56, 189, 248, 0.42)',
       textStyle: { color: '#eaf3ff', fontSize: 10 },
-      valueFormatter: (value) =>
-        typeof value === 'number' ? `${value.toFixed(2)} kW` : String(value ?? ''),
+      formatter: (params) => {
+        const rows = Array.isArray(params) ? params : [params];
+        const first = rows[0];
+        const axisLabel =
+          first && 'axisValueLabel' in first && first.axisValueLabel
+            ? String(first.axisValueLabel)
+            : '';
+        let baseline = 0;
+        let grid = 0;
+        const lines: string[] = [axisLabel];
+        for (const row of rows) {
+          const val = typeof row.value === 'number' ? row.value : Number(row.value ?? 0);
+          if (row.seriesName === '基准') {
+            baseline = val;
+          } else if (row.seriesName === '电网') {
+            grid = val;
+          }
+          const marker = typeof row.marker === 'string' ? row.marker : '';
+          lines.push(`${marker}${row.seriesName ?? ''}: ${val.toFixed(2)} kW`);
+        }
+        const saved = Math.max(0, baseline - grid);
+        lines.push(
+          `<span style="color:#86efac">净省负荷: ${saved.toFixed(2)} kW</span>`,
+        );
+        return lines.join('<br/>');
+      },
     },
     legend: {
       top: 0,

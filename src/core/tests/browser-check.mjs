@@ -271,11 +271,36 @@ try {
     await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:false}); await pause(700);
     assert.ok(await evaluate('document.documentElement.scrollWidth<=innerWidth'));
     await screenshot('mobile');
+    await cdp('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
     await cdp('Page.navigate',{url:base});
-    await waitFor(()=>evaluate("!!document.querySelector('#app')?.textContent.trim()"),'default App');
-    assert.equal(await evaluate("document.querySelectorAll('canvas').length"),0);
+    // The default HUD now owns a live viewer plus chart/minimap canvases.
+    const walkButton = "document.querySelector('.house-scene-overlay > button')";
+    await waitFor(()=>evaluate(`${walkButton}?.offsetWidth > 0`),'villa startup');
+    assert.equal(await evaluate("document.querySelectorAll('.house-viewer-canvas').length"),1);
+    const pressHud = selector => evaluate(`document.querySelector('${selector}').click()`);
+    const checkOrbit = async () => {
+      await waitFor(()=>evaluate(`${walkButton}.getAttribute('aria-pressed') === 'false'`),'return to orbit');
+      assert.equal(await evaluate(`${walkButton}.innerText`),'漫游 (WASD)');
+      assert.equal(await evaluate("document.querySelector('.house-scene-overlay').innerText.includes('漫游中')"),false);
+    };
+    for (const selector of ['.hud-bottom-bar .is-warn', '.hud-bottom-bar .is-primary']) {
+      await evaluate(`${walkButton}.click()`);
+      assert.equal(await evaluate(`${walkButton}.getAttribute('aria-pressed')`),'true');
+      await pressHud(selector);
+      await checkOrbit();
+    }
+    await pressHud('.hud-bottom-bar button:nth-of-type(4)');
+    await pause(450);
+    await evaluate(`${walkButton}.click()`);
+    await key('keyDown','Escape','Escape',27);
+    await key('keyUp','Escape','Escape',27);
+    await checkOrbit();
+    await pressHud('.hud-bottom-bar .is-warn');
+    await pressHud('.hud-bottom-bar .is-warn');
+    await checkOrbit();
+    assert.equal(await evaluate("document.querySelector('.hud-bottom-bar .is-primary').innerText"),'全景');
     assert.deepEqual(errors,[],'unexpected browser console error or unhandled exception');
-    record({check:'responsive and default App isolation',passed:true});
+    record({check:'responsive layout, villa reset, repeated preset and Escape',passed:true});
   }
   const report={browser:version.Browser,base,findings,warnings,requests};
   await writeFile(join(out,`phase-one-${mode}${process.argv.includes('--no-webgl') ? '-no-webgl' : ''}-results.json`),JSON.stringify(report,null,2));

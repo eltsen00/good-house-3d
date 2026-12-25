@@ -1,6 +1,8 @@
 import { createPinia } from 'pinia';
 import type { Pinia } from 'pinia';
-import { createApp } from 'vue';
+import { createApp, h } from 'vue';
+import { mapViewer } from './modules/interaction/villaFloors';
+import VillaInspector from './modules/interaction/VillaInspector.vue';
 import App from './App.vue';
 import { SceneStatusOverlay } from './core/SceneStatusOverlay';
 import type { HouseScene, HouseSceneDeps } from './core/HouseScene';
@@ -10,12 +12,15 @@ async function bootstrap(): Promise<void> {
   // 成员 A 的独立技术验收入口，不改成员 C 的 App.vue / 正式 HUD。
   const debugCore = new URLSearchParams(window.location.search).get('debug') === 'core';
   const pinia = createPinia();
-  const root = debugCore ? (await import('./core/debug/CoreDebug.vue')).default : App;
+  const root = debugCore ? (await import('./core/debug/CoreDebug.vue')).default
+    : { render: () => [h(App), h(VillaInspector)] };
   const app = createApp(root);
   app.use(pinia);
+  const map = { scene: null as HouseScene | null };
+  app.provide(mapViewer, () => map.scene?.sceneViewer ?? null);
   app.mount('#app');
 
-  if (!debugCore) void mountScene(pinia);
+  if (!debugCore) void mountScene(pinia, map);
 }
 
 /**
@@ -26,7 +31,7 @@ async function bootstrap(): Promise<void> {
  * 因此接线层可以完全落在成员 A 的文件里，不触碰他人独占目录。
  * 若之后 C 更愿意在 App.vue 内以 `<SceneBridge />` 组件方式接入，删掉本函数即可。
  */
-async function mountScene(pinia: Pinia): Promise<void> {
+async function mountScene(pinia: Pinia, map: { scene: HouseScene | null }): Promise<void> {
   const host = document.getElementById('good-house-canvas-container');
   if (host === null) return;
 
@@ -41,6 +46,11 @@ async function mountScene(pinia: Pinia): Promise<void> {
   const overlay = new SceneStatusOverlay(layer, {
     onRetry: () => { void scene?.retry(); },
     navigation: {
+      smooth: () => scene?.sceneViewer?.smooth ?? true,
+      compact: () => !!scene?.sceneViewer?.compact,
+      setSmooth: enabled => scene?.sceneViewer?.setSmooth(enabled),
+      thirdPerson: () => scene?.sceneViewer?.thirdPerson ?? false,
+      toggleView: () => scene?.sceneViewer?.toggleThirdPerson(),
       get: () => scene?.navigationMode ?? 'orbit',
       set: (mode) => scene?.setNavigationMode(mode),
     },
@@ -61,12 +71,35 @@ async function mountScene(pinia: Pinia): Promise<void> {
     setFps: (fps) => store.setFps(fps),
     onPhase: (phase, detail) => overlay.setPhase(phase, detail),
     onNotice: (message) => overlay.setNotice(message),
+    onNavigationMode: (mode) => overlay.syncWalkLabel(mode),
   });
 
-  window.addEventListener('pagehide', () => {
+  map.scene = scene;
+  // Actions fire even when the user clicks the already selected preset or resets
+  // an unchanged store. Register before the asset modules install their hooks.
+  const unsubscribe = store.$onAction(({ name, after }) => {
+    if (name === 'setActivePresetCamera') after(() => {
+      if (store.selectedObjectName?.startsWith('villa:')) store.setSelectedObject(null);
+      scene?.sceneViewer?.requestPreset();
+    });
+    if (name === 'setWindowOpen' || name === 'setEcoWindowEnabled') after(() => {
+      const viewer = scene?.sceneViewer;
+      // Map controls should not move the camera underneath the floor plan.
+      if (document.querySelector('.atlas') || store.selectedObjectName === 'villa:Window_LivingRoom_Frame' ||
+          store.activeTab !== 'comfort' || scene?.navigationMode !== 'orbit' ||
+          !viewer?.modelRoot?.getObjectByName('Window_LivingRoom_Sliding')) return;
+      store.setActivePresetCamera('living');
+      viewer.requestPreset(true);
+    });
+    if (name === 'resetAll') after(() => { scene?.sceneViewer?.requestReset(); });
+  });
+
+  window.addEventListener('pagehide', (event) => {
+    if (event.persisted) return;
+    unsubscribe();
     scene?.stop();
     overlay.dispose();
-  }, { once: true });
+  });
 
   void scene.start();
 }

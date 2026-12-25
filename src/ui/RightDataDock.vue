@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import HudIcon from './HudIcon.vue';
 import { computed } from 'vue';
 import { useHouseStore } from '@/store/useHouseStore';
 import { getScoreBadgeClass } from '@/ui/labels';
@@ -15,20 +16,17 @@ const store = useHouseStore();
 
 const isGreenFocus = computed<boolean>(() => store.activeTab === 'green');
 
+const savings = computed(() => store.energySavingsSummary);
+
 const dailyTotals = computed<{
   baselineKwh: number;
   gridKwh: number;
   solarKwh: number;
-}>(() => {
-  const series = store.hourlyEnergySeries;
-  const sum = (list: number[]): number =>
-    Math.round(list.reduce((acc, val) => acc + val, 0) * 10) / 10;
-  return {
-    baselineKwh: sum(series.baselineLoadKw),
-    gridKwh: sum(series.currentGridKw),
-    solarKwh: sum(series.solarGenerationKw),
-  };
-});
+}>(() => ({
+  baselineKwh: savings.value.baselineDailyKwh,
+  gridKwh: savings.value.currentGridDailyKwh,
+  solarKwh: savings.value.solarDailyKwh,
+}));
 </script>
 
 <template>
@@ -43,9 +41,9 @@ const dailyTotals = computed<{
 
   <aside v-else class="hud-dock-right hud-surface hud-interactive">
     <div class="hud-dock-header">
-      <h2 class="hud-dock-title">实时评估与能源大屏</h2>
-      <button type="button" class="hud-icon-btn" @click="emit('toggle')">
-        收起
+      <h2 class="hud-dock-title"><HudIcon name="chart"/>实时看板</h2>
+      <button type="button" class="hud-icon-btn" aria-label="收起看板" @click="emit('toggle')">
+        <HudIcon name="right" :size="15"/>
       </button>
     </div>
 
@@ -96,12 +94,12 @@ const dailyTotals = computed<{
 
       <section class="hud-section">
         <div class="hud-section-head">
-          <span>24h 能耗与光伏对比</span>
+          <span>24h 能耗对比</span>
           <span
             class="hud-badge"
-            :class="store.green.dailySavedKwh > 0 ? 'is-ok' : 'is-warn'"
+            :class="savings.savedPercent > 0 ? 'is-ok' : 'is-warn'"
           >
-            省 {{ store.green.dailySavedKwh }} kWh
+            省 {{ savings.savedPercent }}% · {{ savings.dailySavedKwh }} kWh
           </span>
         </div>
         <div class="slot-box slot-box-trend">
@@ -121,6 +119,11 @@ const dailyTotals = computed<{
               </div>
             </div>
           </slot>
+        </div>
+        <div class="energy-benefit-strip">
+          <span>日省 ¥{{ savings.dailySavedYuan.toFixed(1) }}</span>
+          <span>月估 ¥{{ Math.round(savings.monthlySavedYuan) }}</span>
+          <span>减碳 {{ savings.dailyCo2SavedKg.toFixed(1) }} kg</span>
         </div>
       </section>
     </div>
@@ -186,5 +189,18 @@ const dailyTotals = computed<{
 
 .slot-line strong {
   color: var(--hud-text);
+}
+
+.energy-benefit-strip {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 4px 7px;
+  border-radius: 6px;
+  background: rgba(6, 15, 29, 0.56);
+  border: 1px solid rgba(34, 197, 94, 0.18);
+  font-size: 10px;
+  color: #a7f3d0;
+  font-variant-numeric: tabular-nums;
 }
 </style>

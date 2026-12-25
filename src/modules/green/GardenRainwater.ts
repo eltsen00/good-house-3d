@@ -51,6 +51,7 @@ function makeCollectionRoute(root: THREE.Object3D): FlowRoute {
 
   // Trace the open gutter channel and keep the particles just outside the opaque pipes.
   return makeFlowRoute([
+    new THREE.Vector3(gutter.x - 3.44, gutter.y + .22, gutter.z-2.3),
     new THREE.Vector3(gutter.x - 3.44, gutter.y + 0.101, gutter.z),
     outlet.clone().add(new THREE.Vector3(0, 0.1, 0)),
     outlet.clone().add(new THREE.Vector3(0.085, 0, 0)),
@@ -65,7 +66,7 @@ function makeCollectionRoute(root: THREE.Object3D): FlowRoute {
     new THREE.Vector3(tank.x - 0.35, tank.y + 0.09, tank.z + 0.02),
     tank.clone().add(new THREE.Vector3(0.015, 0.12, 0)),
     tank.add(new THREE.Vector3(0.08, -0.12, 0)),
-  ], 55);
+  ], 92);
 }
 
 export class GardenRainwater implements FeatureModule {
@@ -126,12 +127,13 @@ export class GardenRainwater implements FeatureModule {
     const { model, particles, collection, overflow } = this;
     if (!model || !particles || !collection || !overflow || !Number.isFinite(deltaSeconds) || deltaSeconds <= 0) return;
     this.state = state;
-    const minutes = deltaSeconds / 60;
     const active = state.green.rainwaterRecycleActive;
-    if (active && !this.wasActive && state.activeTab === 'green') this.onStart?.();
-    this.wasActive = active;
-    if (active) this.elapsedSeconds += deltaSeconds;
-    const collected = active ? this.rainfallLitresPerMinute * minutes : 0;
+    const raining = state.green.raining;
+    const minutes = deltaSeconds / 60 * (!raining && state.green.fastIrrigation ? 60 : 1);
+    if ((raining||active) && !this.wasActive && state.activeTab === 'green') this.onStart?.();
+    this.wasActive = raining||active;
+    if (active||raining) this.elapsedSeconds += deltaSeconds;
+    const collected = raining ? this.rainfallLitresPerMinute * minutes : 0;
     const available = this.remainingLitres + collected;
     const requested = active ? model.designLitresPerMinute * minutes : 0;
     const delivered = Math.min(available, requested);
@@ -140,12 +142,22 @@ export class GardenRainwater implements FeatureModule {
     const spilled = afterIrrigation - this.remainingLitres;
     // Retain a shallow pool during overflow. Infiltration never counts as irrigation.
     this.pooledLitres = THREE.MathUtils.clamp(this.pooledLitres + spilled - 0.4 * deltaSeconds, 0, 18);
+    const green=state.green;
+    green.tankLitres=Number(this.remainingLitres.toFixed(2));
+    green.tankCapacity=model.capacityLitres;
+    green.collectionRate=Number((collected/minutes).toFixed(2));
+    green.irrigationRate=Number((delivered/minutes).toFixed(2));
+    green.overflowRate=Number((spilled/minutes).toFixed(2));
     this.syncWater();
     this.shower?.render(this.elapsedSeconds, collected > 0, spilled > 0);
     this.savedLitres += delivered;
     const displayLitres = Math.round(this.savedLitres * 100) / 100;
     if (state.green.waterSavedLiters !== displayLitres) state.green.waterSavedLiters = displayLitres;
 
+    if(state.activeTab && state.activeTab!=='green') {
+      particles.hide();
+      return;
+    }
     particles.begin();
     if (collected > 0) particles.add(collection, this.elapsedSeconds * 1.7, 0.99);
     if (delivered > 0) {
@@ -176,7 +188,9 @@ export class GardenRainwater implements FeatureModule {
     this.shower?.render(0, false);
     this.elapsedSeconds = 0;
     this.savedLitres = 0;
-    if (this.state) this.state.green.waterSavedLiters = 0;
+    if (this.state) Object.assign(this.state.green,{
+      waterSavedLiters:0,tankLitres:this.remainingLitres,collectionRate:0,irrigationRate:0,overflowRate:0
+    });
     this.particles?.hide();
   }
 

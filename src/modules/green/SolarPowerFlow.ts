@@ -98,6 +98,10 @@ export class SolarPowerFlow implements FeatureModule {
     }
     const load = MathUtils.clamp(solarPowerKw / this.capacityKw, 0, 1);
     if (this.indicators) this.indicators.emissiveIntensity = this.initialBrightness * (0.3 + load * 1.2);
+    if(state.activeTab && state.activeTab!=='green'){
+      particles.hide();
+      return;
+    }
     this.distance += deltaSeconds * (0.65 + load * 1.35);
     particles.begin();
     for (const route of this.routes) particles.add(route, this.distance, 0.48 + load * 0.52);

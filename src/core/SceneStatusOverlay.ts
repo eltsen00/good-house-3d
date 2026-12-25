@@ -1,11 +1,10 @@
 /**
  * 视口状态浮层（成员 A 的 DOM 附属件，不依赖任何 UI 框架）。
  *
- * 它只做三件事：
+ * 视口职责
  * 1. 在加载/降级/失败时给出可读提示，避免“黑屏但没人知道为什么”；
  * 2. 失败时提供重试入口；
- * 3. 提供一个漫游开关（WASD），因为 `HouseState` 契约里没有相机模式字段，
- *    按契约注释这属于技术相机模式，不进 Store。
+ * 3. 提供漫游开关、画质和视角切换，保持视口偏好独立于 HouseState。
  *
  * 样式全部走内联属性并优先复用 HUD 的 CSS 变量，既不新增全局样式文件，
  * 也不依赖成员 C 的样式表。
@@ -13,6 +12,11 @@
 import type { ScenePhase } from './HouseScene';
 
 export interface NavigationControl {
+  compact?(): boolean;
+  smooth?(): boolean;
+  setSmooth?(enabled:boolean): void;
+  thirdPerson?(): boolean;
+  toggleView?(): void;
   get(): 'orbit' | 'walk';
   set(mode: 'orbit' | 'walk'): void;
 }
@@ -38,10 +42,13 @@ const PANEL_BASE = {
 
 export class SceneStatusOverlay {
   private readonly root: HTMLDivElement;
+  private readonly controls = document.createElement('div');
   private readonly card: HTMLDivElement;
   private readonly title: HTMLParagraphElement;
   private readonly detail: HTMLParagraphElement;
   private readonly retryButton: HTMLButtonElement;
+  private readonly qualityButton: HTMLButtonElement;
+  private readonly viewButton: HTMLButtonElement;
   private readonly walkButton: HTMLButtonElement;
   private readonly options: SceneStatusOverlayOptions;
   private cardTimer: ReturnType<typeof setTimeout> | null = null;
@@ -95,52 +102,58 @@ export class SceneStatusOverlay {
 
     this.walkButton = document.createElement('button');
     this.walkButton.type = 'button';
-    Object.assign(this.walkButton.style, {
-      position: 'absolute',
-      right: '16px',
-      bottom: '16px',
-      display: 'none',
-      padding: '8px 14px',
-      borderRadius: '999px',
-      border: '1px solid rgba(148, 163, 184, 0.4)',
-      background: 'rgba(8, 18, 30, 0.82)',
-      color: 'var(--hud-text, #e2ecf8)',
-      font: '12px/1 system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif',
-      cursor: 'pointer',
-      pointerEvents: 'auto',
+    this.viewButton = this.walkButton.cloneNode(false) as HTMLButtonElement;
+    this.viewButton.title = 'V 切换视角，WASD 移动，按住 Shift 跑步，空格跳跃';
+    this.qualityButton = this.walkButton.cloneNode(false) as HTMLButtonElement;
+    this.qualityButton.addEventListener('click', () => {
+      const controls=this.options.navigation;
+      controls.setSmooth?.(!controls.smooth?.());
+      this.syncQuality();
     });
+    this.viewButton.addEventListener('click', () => this.toggleView());
     this.walkButton.addEventListener('click', () => this.toggleNavigation());
-    document.addEventListener('keyup', this.onKeyUp);
+    document.addEventListener('keydown', this.onKeyDown);
 
     this.card.append(this.title, this.detail, this.retryButton);
-    this.root.append(this.card, this.walkButton);
+    const controls = this.controls;
+    controls.hidden = true;
+    controls.setAttribute('role', 'group');
+    controls.setAttribute('aria-label', '画质、视角与漫游');
+    controls.className = 'scene-tools';
+    controls.append(this.qualityButton, this.viewButton, this.walkButton);
+    this.root.append(this.card, controls);
     parent.append(this.root);
   }
 
+  private syncQuality(): void {
+    const smooth=this.options.navigation.smooth?.();
+    this.qualityButton.textContent=smooth ? (this.options.navigation.compact?.() ? '画质 · 轻量' : '画质 · 流畅') : '画质 · 精细';
+    this.qualityButton.title=smooth ? '切换至精细画质，提升分辨率与抗锯齿' : '切换至流畅画质，减少切换房间时的渲染负担';
+  }
+
   setPhase(phase: ScenePhase, detail?: string): void {
+    this.controls.hidden = phase !== 'ready' && phase !== 'degraded';
+    this.qualityButton.hidden = !this.options.navigation.setSmooth;
+    this.viewButton.hidden = !this.options.navigation.toggleView;
+    this.syncQuality();
     if (phase === 'ready') {
       this.hideCard();
-      this.walkButton.style.display = 'block';
       this.syncWalkLabel();
       return;
     }
     if (phase === 'degraded') {
-      this.walkButton.style.display = 'block';
       this.syncWalkLabel();
       this.showCard('三维场景已降级运行', detail ?? '部分子模块未挂载', { autoHideMs: 9000 });
       return;
     }
     if (phase === 'error') {
-      this.walkButton.style.display = 'none';
       this.showCard('三维场景未启动', detail ?? '未知错误', { retry: true, tone: 'error' });
       return;
     }
     if (phase === 'disposed') {
-      this.walkButton.style.display = 'none';
       this.hideCard();
       return;
     }
-    this.walkButton.style.display = 'none';
     this.showCard(phase === 'mounting' ? '正在创建三维视口…' : '正在加载三维场景…', detail ?? '');
   }
 
@@ -151,13 +164,31 @@ export class SceneStatusOverlay {
 
   dispose(): void {
     this.clearTimers();
-    document.removeEventListener('keyup', this.onKeyUp);
+    document.removeEventListener('keydown', this.onKeyDown);
     this.root.remove();
   }
 
-  private readonly onKeyUp = (event: KeyboardEvent): void => {
-    if (event.key === 'Escape') this.syncWalkLabel();
+  private readonly onKeyDown = (event: KeyboardEvent): void => {
+    if (event.code === 'KeyV' && !event.defaultPrevented && !event.repeat &&
+        !event.altKey && !event.ctrlKey && !event.metaKey && !this.controls.hidden && !this.viewButton.hidden &&
+        !(event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.closest('input, textarea, select')))) {
+      event.preventDefault();
+      this.toggleView();
+    }
+    // The walk controller handles Escape on the canvas. Also allow exit after using the HUD.
+    if (event.key === 'Escape' && !event.defaultPrevented && this.options.navigation.get() === 'walk') {
+      this.options.navigation.set('orbit');
+    }
   };
+
+  private toggleView() {
+    try {
+      this.options.navigation.toggleView?.();
+      this.syncWalkLabel();
+    } catch (error) {
+      this.showCard('无法切换视角', error instanceof Error ? error.message : String(error), { autoHideMs: 3800 });
+    }
+  }
 
   private toggleNavigation(): void {
     const target = this.options.navigation.get() === 'walk' ? 'orbit' : 'walk';
@@ -169,8 +200,12 @@ export class SceneStatusOverlay {
     this.syncWalkLabel();
   }
 
-  private syncWalkLabel(): void {
-    this.walkButton.textContent = this.options.navigation.get() === 'walk'
+  syncWalkLabel(mode = this.options.navigation.get()): void {
+    if (mode === 'orbit' && this.walkButton.getAttribute('aria-pressed') === 'true' &&
+        this.title.textContent === '提示') this.hideCard();
+    this.viewButton.textContent = this.options.navigation.thirdPerson?.() ? '第一人称 (V)' : '第三人称 (V)';
+    this.walkButton.setAttribute('aria-pressed', String(mode === 'walk'));
+    this.walkButton.textContent = mode === 'walk'
       ? '退出漫游 (Esc)'
       : '漫游 (WASD)';
   }

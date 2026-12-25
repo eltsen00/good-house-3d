@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
-import { BoxGeometry, Group, Mesh, MeshBasicMaterial, PerspectiveCamera, PlaneGeometry, Vector3 } from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { BoxGeometry, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry, Raycaster, Vector3 } from 'three';
 
 const server = await createServer({
   root: fileURLToPath(new URL('../../../', import.meta.url)), configFile: false, appType: 'custom',
@@ -10,6 +11,7 @@ const server = await createServer({
 });
 after(async () => { await server.close(); });
 const { WalkController } = await server.ssrLoadModule('/src/core/navigation/WalkController.ts');
+const { installPatioAccess } = await server.ssrLoadModule('/src/core/environment/PatioAccess.ts');
 
 // Explicit technical collision fixtures, NOT a replacement house/model or business Store.
 const resources = [];
@@ -75,6 +77,54 @@ function harness(model = fixture(), options = {}) {
   const advance = (seconds, dt = 1 / 60) => { for (let i = 0; i < Math.round(seconds / dt); i += 1) walk.update(dt); };
   return { walk, camera, canvas, document, window, messages, enter, key, advance };
 }
+test('third person follows the capsule, keeps movement speed and restores first person in place', () => {
+  const { walk, camera, enter, key, advance } = harness();
+  enter();
+  const start = camera.position.clone();
+  walk.setThirdPerson(true);
+  assert.ok(walk.thirdPerson.visible && camera.position.z > start.z + 2);
+  assert.ok(camera.fov > 45);
+  key('KeyW'); advance(.05);
+  assert.ok(walk.thirdPerson.speed > 0 && walk.thirdPerson.speed < 1.36);
+  advance(.95); key('KeyW', 'keyup');
+  const travelled=start.z-walk.thirdPerson.feet.z;
+  assert.ok(travelled>1.26 && travelled<1.30);
+  near(walk.thirdPerson.speed, 1.36);
+  advance(.1);
+  assert.equal(walk.thirdPerson.speed, 0);
+  const eye = walk.thirdPerson.eye.clone();
+  walk.setThirdPerson(false);
+  near(camera.position.distanceTo(eye), 0);
+  assert.equal(camera.fov,45);
+  walk.setThirdPerson(true);
+  walk.exit();
+  assert.equal(walk.thirdPerson,undefined);
+  assert.equal(camera.fov,45);
+  walk.dispose();
+});
+
+test('follow camera retracts at a thin wall and responds to a moving door even while idle', async () => {
+  const { DoorBarrier } = await server.ssrLoadModule('/src/core/navigation/DoorBarrier.ts');
+  const root = fixture();
+  block(root,[4,3,.01],[0,1.5,1.8]);
+  const { walk, camera, enter, advance } = harness(root);
+  const door = new DoorBarrier();
+  Object.assign(door, {ax:2,bx:4,az:.5,bz:.5,top:2.2});
+  walk.installDoors([], [door]);
+  enter(new Vector3(0,0,0));
+  walk.setThirdPerson(true);
+  assert.ok(camera.position.z > 1 && camera.position.z < 1.7);
+  door.ax = -1;
+  walk.update(1/60);
+  assert.ok(camera.position.z < .4 && !walk.thirdPerson.visible);
+  door.ax = 2;
+  walk.update(1/60);
+  assert.ok(camera.position.z < 1);
+  advance(1);
+  assert.ok(camera.position.z > 1 && camera.position.z < 1.7 && walk.thirdPerson.visible);
+  walk.dispose();
+});
+
 function near(actual, expected, epsilon = 0.003) { assert.ok(Math.abs(actual - expected) < epsilon, `${actual} != ${expected}`); }
 
 test('high speed and huge delta cannot tunnel through a thin wall (either side)', () => {
@@ -122,6 +172,216 @@ test('diagonal speed is normalized, delta splitting preserves distance, pitch do
   near(Math.hypot(straight.camera.position.x, straight.camera.position.z), 2.8, 1e-6);
   near(Math.hypot(diagonal.camera.position.x, diagonal.camera.position.z), 2.8, 1e-6);
   for (const h of [straight, diagonal]) h.walk.dispose();
+});
+
+test('curated furniture frees the old sofa ends without removing the floor or enabling passage through seats', () => {
+  const root = fixture();
+  const old = block(root, [3, .75, .8], [0, .48, 0]);
+  old.name = 'Living_Sofa_Main_1';
+  old.visible = false;
+  const h = harness(root);
+  const current = block(root, [2, .8, 1], [0, .505, 0]);
+  current.name = old.name + '_Curated';
+  h.walk.syncLivingFurniture(root);
+  h.enter(new Vector3(-3, 0, 0));
+  h.key('KeyD'); h.advance(1.2);
+  near(h.camera.position.x, -1.25);
+  h.enter(new Vector3(-1.38, 0, 1.8));
+  h.key('KeyW'); h.advance(1.2);
+  assert.ok(h.camera.position.z < -1);
+  near(h.camera.position.y, 1.6);
+  h.walk.dispose();
+});
+
+test('three front steps and the side ramp reach the same landing at the original threshold',async()=>{
+  const {frontApproach}=await server.ssrLoadModule('/src/core/environment/FrontApproach.ts');
+  const root=new Group(),access=new Group(),undo=[];
+  root.add(access);
+  const shapes=[];
+  function site(name,size,center){
+    const mesh=block(root,size,center);
+    mesh.name=name;mesh.userData.collidable=false;
+    shapes.push(mesh.geometry.clone().translate(...center));
+    return mesh;
+  }
+  const path=site('Entry_Walk',[1.33,.118,5.63],[.07,.032,10.65]);
+  site('Front_Forecourt',[3.57,.114,2.5],[.34,.031,7.15]);
+  const drive=site('Driveway_Main',[8.8,.12,7.238],[-5,.03,9.781]);
+  const lawn=block(root,[38,.16,32],[0,-.11,0]);
+  lawn.name='Site_Ground';
+  const road=site('Street_Asphalt',[38,.1,4.4],[0,-.05,15.8]);
+  const raised=site('Raised_Garden_Lawn',[8.2,.22,5.5],[5.15,.20,8.35]);
+  site('Front_Patio',[3.79,.016,3.857],[3.22,.318,8.9715]);
+  const planter=site('FlowerBoxes_Site_Root',[2.21,.504,.67],[-1.72,.337,12.97]);
+  planter.geometry.clearGroups(); // single-material GLB primitive
+  shapes.push(new BoxGeometry().translate(20,0,0));
+  const original=mergeGeometries(shapes);
+  resources.push(original,...shapes);
+  const proxy=new Mesh(original,path.material);
+  proxy.name='WalkObstacles';
+  root.add(proxy);
+  root.updateMatrixWorld(true);
+  assert.ok(frontApproach(root,proxy,path,access,undo));
+  assert.equal(proxy.geometry.index.count,72);
+  const h=harness(root);
+  const flight=access.getObjectByName('Front_Approach');
+  const ray=new Raycaster(new Vector3(),new Vector3(0,-1,0));
+  for(const [z,y] of [[7.32,.09],[7.63,-.04],[8.03,-.17],[8.47,-.30]]){
+    ray.ray.origin.set(-.2,1,z);
+    near(ray.intersectObject(flight)[0].point.y,y);
+  }
+  const height=(x,z)=>h.walk.world.floorAt(x,z,-.45,.22);
+  for(const x of [-.76,.18]){
+    near(height(x,8.5),-.30);
+    near(height(x,6.55),.09);
+  }
+  near(height(0,14),-.39);
+  near(height(-2,9.52),-.105);
+  near(height(-.76,8.48),-.30);
+  near(height(-2,12.05),-.30);
+  near(height(-4,9.92),-.30);
+  assert.equal(raised.visible,false);
+  assert.equal(planter.visible,false);
+  for(const x of [.32,.81,1.16,1.43,4.7])near(height(x,9.4),-.30);
+  for(const [z,y] of [[5.9,.054],[6.99,-.123],[8,-.30]])near(height(4.65,z),y);
+  for(const third of [false,true]){
+    h.enter(new Vector3(-2,-.39,14));
+    h.walk.setThirdPerson(third);
+    h.key('KeyW');
+    for(let i=0;i<200&&h.walk.body.start.z>6.67;i++)h.walk.update(1/25);
+    h.key('KeyW','keyup');
+    assert.ok(h.walk.body.start.z<6.7);
+    h.walk.setThirdPerson(false);
+    h.walk.exit();
+  }
+  h.walk.dispose();
+  undo.reverse().forEach(fn=>fn());
+  assert.equal(path.visible,true);
+  assert.equal(proxy.geometry,original);
+  assert.equal(raised.visible,true);
+  assert.equal(planter.visible,true);
+  assert.equal(drive.geometry.getAttribute('position').count,24);
+  near(road.position.y,-.05);
+  access.traverse(o=>o.geometry?.dispose());
+});
+
+test('living glazing follows the sliding leaves and pauses closing across a resident',async()=>{
+  const {SlidingWindow}=await server.ssrLoadModule('/src/modules/comfort/SlidingWindow.ts');
+  const root=fixture();
+  const pane=block(root,[5.18,2.92,.07],[4.65,1.5,5.92]);
+  pane.material=new MeshStandardMaterial();
+  resources.push(pane.material);
+  pane.name='Window_LivingRoom_Glass';
+  const frame=new Group();
+  frame.name='Window_LivingRoom_Frame';
+  root.add(frame);
+  const h=harness(root),w=h.walk;
+  const rig=SlidingWindow.mount(root,w.connectGlazing.bind(w));
+  function approach(x){
+    h.enter(new Vector3(x,0,7.2));
+    h.key('KeyW');h.advance(1);h.key('KeyW','keyup');
+    return w.body.start.z;
+  }
+  assert.ok(approach(4.65)>6.2);
+  rig.update(.16,true,false);
+  assert.ok(approach(4.65)>5.92);
+  rig.update(1,true,false);
+  assert.ok(approach(2.9)>6.2);
+  assert.ok(approach(4.65)<5.5);
+  h.enter(new Vector3(4.65,0,5.92));
+  assert.equal(rig.update(1,false,false),1);
+  h.key('KeyW');h.advance(.5);h.key('KeyW','keyup');
+  assert.equal(rig.update(1,false,false),0);
+  assert.ok(approach(4.65)>6.2);
+  rig.update(1,true,false);
+  rig.dispose();
+  assert.ok(approach(4.65)>6.1);
+  w.dispose();
+});
+
+test('legacy patio steps allow entry and exit but retain the curb, table and unrelated collision geometry', () => {
+  const root = fixture();
+  const path = block(root, [1.33, .091, 6], [.07, .0455, 10]);
+  path.name = 'Entry_Walk';
+  block(root, [4, .31, 6], [3.05, .155, 9]).name = 'Front_Patio';
+  block(root, [1, .45, 1], [3, .535, 9]);
+  const original = mergeGeometries([
+    new BoxGeometry(.25, .62, 6.30).translate(.94, .28, 9.14),
+    new BoxGeometry(1, 1, 2).translate(-2, .5, 9),
+  ]);
+  resources.push(original);
+  const walls = new Mesh(original, path.material);
+  walls.name = 'Garden_Walls';
+  walls.userData.collidable = false;
+  const proxy = new Mesh(original, path.material);
+  proxy.name = 'WalkObstacles';
+  root.add(walls, proxy);
+  const restore = installPatioAccess(root);
+  assert.ok(restore);
+  assert.equal(proxy.geometry.index.count, 36);
+  assert.equal(walls.geometry.index.count, 36);
+  for (const fps of [25, 60, 144]) {
+    const h = harness(root);
+    for (const z of [8.5, 9.05, 9.6]) {
+      h.enter(new Vector3(0, .091, z));
+      h.key('KeyD'); h.advance(.72, 1 / fps); h.key('KeyD', 'keyup');
+      assert.ok(h.camera.position.x > 1.8);
+      near(h.camera.position.y, 1.91);
+      h.key('KeyA'); h.advance(2, 1 / fps);
+      near(h.camera.position.x, -1.25);
+    }
+    for (const z of [7.8, 10.35]) {
+      h.enter(new Vector3(0, .091, z));
+      h.key('KeyD'); h.advance(1, 1 / fps);
+      near(h.camera.position.x, .565);
+    }
+    h.enter(new Vector3(0, .091, 9.05));
+    h.key('KeyD'); h.advance(1.4, 1 / fps);
+    near(h.camera.position.x, 2.25);
+    h.walk.dispose();
+  }
+  restore();
+  assert.equal(walls.geometry, original);
+  assert.equal(proxy.geometry, original);
+  assert.equal(root.getObjectByName('Courtyard_Entry'), undefined);
+  proxy.geometry = path.geometry;
+  assert.equal(installPatioAccess(root), undefined);
+  assert.equal(walls.geometry, original);
+});
+
+test('villa-style stair ramp holds position on key release and resumes downhill', () => {
+  const root = fixture();
+  const ramp = block(root, [2, 0.06, Math.hypot(2.673, 1.8)], [0, 0.87, 0]);
+  ramp.rotation.x = Math.atan2(1.8, 2.673);
+  for (const fps of [25, 60, 144]) {
+    const h = harness(root);
+    h.enter(new Vector3(0, 0, 2));
+    h.key('KeyW'); h.advance(0.8, 1 / fps); h.key('KeyW', 'keyup');
+    const stop = h.camera.position.clone();
+    assert.ok(stop.y > 2 && stop.y < 3.4);
+    h.advance(5, 1 / fps);
+    near(h.camera.position.distanceTo(stop), 0, 0.01);
+    h.key('KeyS'); h.advance(1.4, 1 / fps);
+    near(h.camera.position.y, 1.6);
+    h.walk.dispose();
+  }
+});
+
+test('preset entry adjusts for a nearby wall without choosing another floor or changing fallback', () => {
+  const h = harness(fixture({ wall: true }));
+  h.walk.setSpawn(new Vector3(-3, 0, 2));
+  const feet = new Vector3(0.1, 0.1, 0);
+  assert.ok(h.walk.findStandingPoint(feet));
+  assert.ok(feet.x >= 0.29 && feet.x <= 0.35);
+  h.enter(feet);
+  near(h.camera.position.y, 1.602);
+  h.walk.exit();
+  const high = new Vector3(2, 7, 2);
+  assert.equal(h.walk.findStandingPoint(high), false);
+  assert.deepEqual(high.toArray(), [2, 7, 2]);
+  h.walk.enter();
+  near(h.camera.position.x, -3);
+  h.walk.dispose();
 });
 
 test('gravity drops onto lower real floor and stabilizes at 1.6m eye height', () => {
@@ -256,4 +516,42 @@ test('repeat dispose removes every listener, releases capture and restores tabin
   assert.equal(h.canvas.capture, null); assert.equal(h.canvas.tabIndex, -1); assert.equal(h.walk.active, false);
   const position = h.camera.position.clone(); h.key('KeyW'); h.walk.update(1); assert.ok(h.camera.position.equals(position));
   assert.throws(() => h.walk.enter(), /已销毁/);
+});
+test('running and jumping share the capsule and cannot double jump or pass walls',()=>{
+  const {walk,key,enter,advance}=harness(fixture({wall:true}));
+  enter(new Vector3(-1.36,0,0));
+  walk.setThirdPerson(true);
+  key('ShiftLeft');key('KeyD');advance(.20);
+  near(walk.thirdPerson.speed,2.68);
+  key('Space');advance(.35);
+  const peak=walk.thirdPerson.feet.y;
+  assert.ok(peak>.30 && peak<.37);
+  assert.ok(walk.thirdPerson.jumpPhase>.4 && walk.thirdPerson.jumpPhase<.6);
+  key('Space');advance(.18);
+  assert.ok(walk.thirdPerson.feet.y<peak);
+  assert.ok(walk.thirdPerson.feet.x<-.28);
+  key('ShiftLeft','keyup');key('KeyD','keyup');advance(.54);
+  near(walk.thirdPerson.feet.y,0);
+  assert.equal(walk.thirdPerson.jumpPhase,undefined);
+  key('Space','keydown',{repeat:true});advance(.22);
+  near(walk.thirdPerson.feet.y,0);
+  walk.dispose();
+});
+
+test('low ceiling arrests an ascent and reset cancels a running jump',()=>{
+  const model=fixture();
+  block(model,[5,.2,5],[0,1.94,0]);
+  const {walk,key,enter,advance,camera}=harness(model);
+  enter(new Vector3(0,0,0));
+  key('Space');
+  for(let i=0;i<55;i++){
+    advance(1/60);
+    assert.ok(camera.position.y<=1.741);
+  }
+  near(camera.position.y,1.60);
+  walk.setThirdPerson(true);
+  key('Space');advance(.14);walk.reset();advance(.28);
+  assert.equal(walk.thirdPerson.jumpPhase,undefined);
+  near(walk.thirdPerson.feet.y,0);
+  walk.dispose();
 });

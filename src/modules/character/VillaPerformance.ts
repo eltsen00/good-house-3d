@@ -10,6 +10,13 @@ export class VillaPerformance implements FeatureModule {
   private elapsed = 0;
   private frames = 0;
   private headroom = 0;
+  private slowWindows = 0;
+  private smooth = false;
+
+  setSmooth(enabled:boolean) {
+    this.smooth=enabled;
+    this.reset();
+  }
   private nativeRatio = 1;
   private ratio = 1;
 
@@ -60,8 +67,14 @@ export class VillaPerformance implements FeatureModule {
       const geometry = mesh.geometry;
       if (!geometry.boundingBox) geometry.computeBoundingBox();
       const original = mesh.intersectsFrustum;
-      mesh.intersectsFrustum = frustum => original.call(mesh, frustum)
-        && frustum.intersectsBox(bounds.copy(geometry.boundingBox!).applyMatrix4(mesh.matrixWorld));
+      // Fit-out modules can replace a GLB mesh after performance.init().
+      // Test the same buffer Three uses for its sphere, including shadow views.
+      mesh.intersectsFrustum = frustum => {
+        if (!original.call(mesh, frustum)) return false;
+        const current = mesh.geometry;
+        if (!current.boundingBox) current.computeBoundingBox();
+        return frustum.intersectsBox(bounds.copy(current.boundingBox!).applyMatrix4(mesh.matrixWorld));
+      };
       this.restore.push(() => { mesh.intersectsFrustum = original; });
     });
   }
@@ -76,12 +89,17 @@ export class VillaPerformance implements FeatureModule {
     this.frames = this.elapsed = 0;
     // Adjust only the WebGL buffer, leaving HUD, camera, textures and lighting intact.
     // A sustained surplus is required to scale back up after an expensive view.
-    this.headroom = fps > 52 ? this.headroom + 1 : 0;
-    if (fps >= 30 && this.headroom < 3) return;
+    this.headroom = fps > (this.smooth ? 46 : 52) ? this.headroom + 1 : 0;
+    this.slowWindows = fps < 30 ? this.slowWindows + 1 : 0;
+    // One slow room entry must not trigger an HDR framebuffer reallocation.
+    // Wait longer to recover than to shed load. A tab left under GPU
+    // pressure can return to the original resolution without reloading.
+    if (this.smooth ? this.slowWindows < 3 && this.headroom < 5 : fps >= 30 && this.headroom < 3) return;
+    this.slowWindows=0;
     const pixels = renderer.domElement.width * renderer.domElement.height;
     if (!pixels) return;
     const floor = Math.min(this.nativeRatio, Math.max(.55, this.ratio * Math.sqrt(921600 / pixels)));
-    const scale = fps < 30 ? Math.max(.68, Math.sqrt(fps / 37)) : 1.12;
+    const scale = fps < 30 ? Math.max(.68, Math.sqrt(fps / 37)) : this.smooth ? 1.23 : 1.12;
     const next = Math.min(this.nativeRatio, Math.max(floor, this.ratio * scale));
     this.headroom = 0;
     if (Math.abs(next - this.ratio) < .005) return;
@@ -90,7 +108,7 @@ export class VillaPerformance implements FeatureModule {
   }
 
   reset(): void {
-    this.frames = this.elapsed = this.headroom = 0;
+    this.frames = this.elapsed = this.headroom = this.slowWindows = 0;
   }
 
   dispose(): void {

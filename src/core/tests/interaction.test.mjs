@@ -197,6 +197,54 @@ test('picker repeated dispose detaches all events/outlines exactly once and neve
   f.geometry.dispose(); f.material.dispose();
 });
 
+test('double click aims at the visible surface and moves only along the picked ray', () => {
+  const f = fixture();
+  const rig = new CameraRig(f.camera, f.canvas);
+  try {
+    rig.goToPose({ position: [0, 2, 8], target: [0, 1, 1] }, 0);
+    const start = f.camera.position.clone();
+    const target = new THREE.Vector3(2, .9, 1);
+    const line = new THREE.Line3(start, target);
+    assert.ok(rig.focus(f.left, .6, target));
+    for (let i = 0; i < 36; i++) {
+      rig.update(1 / 60);
+      const eye = f.camera.position;
+      assert.ok(line.closestPointToPoint(eye, true, new THREE.Vector3()).distanceTo(eye) < 1e-6);
+      assert.ok(eye.distanceTo(target) >= .75);
+    }
+    assert.ok(rig.controls.target.distanceTo(target) < 1e-6);
+    assert.ok(f.camera.position.distanceTo(start) > 1);
+    const before = f.camera.position.clone();
+    const merged = new THREE.Group();
+    merged.add(f.left, f.right);
+    f.left.position.x = -32;
+    assert.ok(rig.focus(merged, 0, target));
+    assert.ok(before.distanceTo(f.camera.position) < 1e-6);
+  } finally { rig.dispose(); f.dispose(); }
+});
+
+test('overhead focus tilts up along the clear ray and a room change restores orbit limits', () => {
+  const f = fixture();
+  const rig = new CameraRig(f.camera, f.canvas);
+  try {
+    rig.goToPose({ position: [0, 1.6, 4], target: [0, 1.2, 0] }, 0);
+    const limit = rig.controls.maxPolarAngle;
+    const target = new THREE.Vector3(2, 3.1, 1);
+    const line = new THREE.Line3(f.camera.position.clone(), target);
+    assert.ok(rig.focus(f.left, .5, target));
+    for (let i = 0; i < 32; i++) {
+      rig.update(1/60);
+      const eye = f.camera.position;
+      assert.ok(eye.y < target.y);
+      assert.ok(line.closestPointToPoint(eye, true, new THREE.Vector3()).distanceTo(eye) < 1e-6);
+    }
+    assert.ok(rig.controls.target.distanceTo(target) < 1e-6);
+    rig.goTo('overview', 0);
+    rig.update(1/60);
+    assert.equal(rig.controls.maxPolarAngle, limit);
+  } finally { rig.dispose(); f.dispose(); }
+});
+
 function assertSphereFits(camera, box) {
   camera.updateMatrixWorld(true); camera.updateProjectionMatrix();
   const sphere = box.getBoundingSphere(new THREE.Sphere());

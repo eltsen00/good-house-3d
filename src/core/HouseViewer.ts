@@ -1,9 +1,13 @@
+import { sensorZone } from '../modules/interaction/villaFloors';
+import { bedrooms, privateFixture } from '../store/lightingPolicy';
+import { ClockBackdrop } from './ClockBackdrop';
 import {
   ACESFilmicToneMapping, Box3, Color, DirectionalLight, GridHelper, Group, HemisphereLight,
-  Mesh, MeshStandardMaterial, MOUSE, PCFShadowMap, PerspectiveCamera, PlaneGeometry,
+  LightShadow, Mesh, MeshStandardMaterial, MOUSE, PCFShadowMap, PerspectiveCamera, PlaneGeometry,
   Scene, SRGBColorSpace, Vector3, WebGLRenderer,
 } from 'three';
 import type { FeatureModule, HouseState, PresetCameraId } from '@/types/houseState';
+import type { ResidentCharacter } from '@/modules/character/ResidentCharacter';
 import { ObjectPicker } from '@/modules/interaction/ObjectPicker';
 import { ModelLoader } from './assets/ModelLoader';
 import type { LoadedModel, ModelFormat } from './assets/ModelLoader';
@@ -11,9 +15,25 @@ import { WhiteboxAppearance } from './assets/WhiteboxAppearance';
 import { CameraRig, DEFAULT_CAMERA_PRESETS } from './camera/CameraRig';
 import type { CameraPose, CameraPresets } from './camera/CameraRig';
 import type { DaylightState } from './daylight';
+import type { DoorBarrier } from './navigation/DoorBarrier';
 import { WalkController } from './navigation/WalkController';
 import { WALK_DIMENSIONS } from './navigation/WalkCollisionWorld';
 import { installCanvasInputPolicy } from './CanvasInputPolicy';
+import type { BathroomMirrors } from './environment/BathroomMirrors';
+import { ContactShadows } from './environment/ContactShadows';
+import { FacadeGlass } from './environment/FacadeGlass';
+import { gradeDecks } from './environment/WeatherAccess';
+import { installPatioAccess } from './environment/PatioAccess';
+import type { InteriorDetail } from './environment/InteriorDetail';
+import { RoamMonitor } from './RoamMonitor';
+import { RoomShadows } from './environment/RoomShadows';
+import { VillaDoors } from './environment/VillaDoors';
+import type { VillaDevices } from '../modules/interaction/VillaDevices';
+import { deviceAction } from '../modules/interaction/VillaDevices';
+import { LightingTime, lightModules } from './environment/LightingTime';
+
+type RenderModule = FeatureModule & { setSmooth?(enabled: boolean): void };
+const qualityKey = 'villa.renderQuality';
 
 export type ViewerStatus = 'running' | 'paused' | 'hidden' | 'zero-size' | 'context-lost' | 'disposed';
 
@@ -41,6 +61,7 @@ export interface HouseViewerOptions {
   onSelect?: (name: string | null) => void;
   onHover?: (name: string | null) => void;
   onNavigationMessage?: (message: string) => void;
+  onNavigationMode?: (mode: 'orbit' | 'walk') => void;
   onMetrics?: (metrics: ViewerMetrics) => void;
   onError?: (message: string) => void;
   debug?: boolean;
@@ -57,6 +78,10 @@ export class HouseViewer {
   private readonly loader = new ModelLoader();
   private readonly picker: ObjectPicker;
   private readonly walker: WalkController;
+  private doors?: VillaDoors;
+  private devices?: VillaDevices;
+  private nextPrompt = 0;
+  private warningUntil = 0;
   private readonly modelBounds = new Box3();
   private readonly sceneCenter = new Vector3();
   private readonly sceneSize = new Vector3();
@@ -76,6 +101,12 @@ export class HouseViewer {
   private readonly sun = new DirectionalLight(0xffebd2, 3);
   private readonly hemisphere = new HemisphereLight(0xcdeaff, 0x596054, 2);
   private model: LoadedModel | null = null;
+  private removePatioAccess?: () => void;
+  private contacts?: ContactShadows;
+  private glass?: FacadeGlass;
+  private readonly clockBackdrop = new ClockBackdrop();
+  private readonly lightingTime=new LightingTime();
+  private readonly reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
   private requestVersion = 0;
   private loadAbort: AbortController | null = null;
   private raf = 0;
@@ -86,7 +117,34 @@ export class HouseViewer {
   private frames = 0;
   private selectedName: string | null = null;
   private lastStatePreset: PresetCameraId | null = null;
+  private presetRequested = false;
+  private windowView = false;
+  private resetRequested = false;
+  private snapshot: HTMLCanvasElement | null = null;
   private userPaused = false;
+  private monitor?: RoamMonitor;
+  // Explicit session-only fallback for a busy GPU. Allocate the smaller
+  // shadow atlases before warmup, never during a room transition.
+  readonly compact = typeof location !== 'undefined' && new URLSearchParams(location.search).get('compact') === '1';
+  private get smoothShadowSize() { return this.compact ? 1024 : 2048; }
+  private smoothMode = false;
+  get smooth(): boolean { return this.smoothMode; }
+
+  setSmooth(enabled: boolean): void {
+    if (this.disposed || this.options.debug || this.smoothMode===enabled) return;
+    this.smoothMode=enabled;
+    this.canvas.classList.toggle('smooth-render',enabled);
+    if (!this.compact) try { localStorage.setItem(qualityKey,enabled?'smooth':'quality'); } catch { /* session only */ }
+    this.clearSnapshot();
+    this.contacts?.setSmooth(enabled);
+    for (const module of this.modules.values()) (module as RenderModule).setSmooth?.(enabled);
+    const shadow=this.sun.shadow;
+    shadow.mapSize.setScalar(Math.min(enabled?this.smoothShadowSize:4096,this.renderer.capabilities.maxTextureSize));
+    // Keep the sampler bound at night. Three resizes this 2D target on
+    // the next sun pass without changing the number of shadow lights.
+    shadow.needsUpdate=true;
+    this.resize();
+  }
   private contextLost = false;
   private disposed = false;
   private width = 0;
@@ -94,12 +152,20 @@ export class HouseViewer {
 
   constructor(private readonly container: HTMLElement, private readonly options: HouseViewerOptions = {}) {
     // 若 WebGL 不可用，构造会抛出，由挂载方展示可恢复错误；不会启动 RAF。
+    if (!options.debug) {
+      this.smoothMode=true;
+      if (!this.compact) try { this.smoothMode=localStorage.getItem(qualityKey)!=='quality'; } catch { /* storage unavailable */ }
+    }
     const canvas = document.createElement('canvas');
-    const context = canvas.getContext('webgl2', { antialias: true, powerPreference: 'high-performance' });
+    // The production scene resolves MSAA on its HDR target. The default
+    // framebuffer only receives a fullscreen triangle, with no exposed edges.
+    const antialias=!!options.debug;
+    const context = canvas.getContext('webgl2', { antialias, powerPreference: 'high-performance' });
     if (!context) throw new Error('当前浏览器无法创建 WebGL 2 上下文。');
-    this.renderer = new WebGLRenderer({ canvas, context, antialias: true, powerPreference: 'high-performance' });
+    this.renderer = new WebGLRenderer({ canvas, context, antialias, powerPreference: 'high-performance' });
     this.canvas = this.renderer.domElement;
     this.canvas.className = 'house-viewer-canvas';
+    this.canvas.classList.toggle('smooth-render',this.smoothMode);
     this.canvas.style.cssText = 'display:block;width:100%;height:100%;touch-action:none;';
     this.canvas.setAttribute('aria-label', '三维调试视口：左键旋转，滚轮缩放，中键或 Shift 加左键平移，单击选择物体');
     this.canvas.tabIndex = 0;
@@ -122,7 +188,8 @@ export class HouseViewer {
     this.sun.name = 'Core_Sun';
     this.sun.position.set(8, 12, 6);
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(2048, 2048);
+    const shadowSize = options.debug || this.smoothMode ? this.smoothShadowSize : Math.min(4096,this.renderer.capabilities.maxTextureSize);
+    this.sun.shadow.mapSize.setScalar(shadowSize);
     this.sun.shadow.bias = -0.00015;
     this.sun.shadow.camera.left = -18;
     this.sun.shadow.camera.right = 18;
@@ -145,15 +212,16 @@ export class HouseViewer {
       }
     }, {
       onHover: (name) => this.options.onHover?.(name),
-      onFocus: (object) => {
+      onFocus: (object, point) => {
         if (this.walker?.active) return;
-        try { if (this.rig.focus(object)) this.emitMetrics(); }
+        try { if (this.rig.focus(object, .6, this.modules.has('villa-lighting') ? point : undefined)) this.emitMetrics(); }
         catch (error) { this.reportError('无法聚焦', error); }
       },
     });
     this.walker = new WalkController(this.camera, this.canvas, {
       onMessage: (message) => this.options.onNavigationMessage?.(message),
       onExitRequested: () => this.setNavigationMode('orbit'),
+      onInteract: () => this.checkInteraction(true),
     });
     this.picker.init(this.scene, this.emptyRoot);
     this.canvas.addEventListener('webglcontextlost', this.onContextLost);
@@ -218,6 +286,7 @@ export class HouseViewer {
   }
 
   private beginLoad(): number {
+    this.clearSnapshot();
     this.leaveWalk();
     this.loadAbort?.abort();
     this.loadAbort = null;
@@ -235,10 +304,10 @@ export class HouseViewer {
     this.clearModules();
     this.picker.reset();
     this.walker.clearModel();
-    this.whitebox?.dispose();
-    this.whitebox = null;
-    this.model?.dispose();
+    this.releaseModel();
     this.model = model;
+    const patio=installPatioAccess(model.root), decks=gradeDecks(model.root);
+    this.removePatioAccess=()=>{decks?.();patio?.();};
     this.configuredSpawn = null;
     this.configuredLookAt = null;
     this.rig.setPresets(DEFAULT_CAMERA_PRESETS);
@@ -260,16 +329,22 @@ export class HouseViewer {
     return true;
   }
 
+  private releaseModel(): void {
+    this.whitebox?.dispose();
+    this.whitebox = null;
+    this.removePatioAccess?.();
+    this.removePatioAccess = undefined;
+    this.model?.dispose();
+    this.model = null;
+  }
+
   unloadModel(): void {
     if (this.disposed) return;
     this.beginLoad();
     this.clearModules();
     this.picker.reset();
     this.walker.clearModel();
-    this.whitebox?.dispose();
-    this.whitebox = null;
-    this.model?.dispose();
-    this.model = null;
+    this.releaseModel();
     this.configuredSpawn = null;
     this.configuredLookAt = null;
     this.rig.setPresets(DEFAULT_CAMERA_PRESETS);
@@ -287,6 +362,7 @@ export class HouseViewer {
     if (this.modules.has(module.id) || module.id === this.picker.id) throw new Error(`模块 id 重复：${module.id}`);
     try {
       module.init(this.scene, this.model.root);
+      (module as RenderModule).setSmooth?.(this.smoothMode);
       this.modules.set(module.id, module);
     } catch (error) {
       module.dispose();
@@ -294,15 +370,165 @@ export class HouseViewer {
     }
   }
 
+  private checkInteraction(activate: boolean): void {
+    const { devices, doors } = this;
+    if (!devices || !doors || !this.walker.active) return;
+    const time = performance.now();
+    if (!activate && time < this.nextPrompt) return;
+    this.nextPrompt = time+80;
+    const item = this.picker.nearby(doors, this.walker.thirdPerson?.eye);
+    const state = this.options.readState?.();
+    const action = item && state && deviceAction(item,devices,state);
+    if (!action || !item || !state) { devices.hint = ''; return; }
+    if (activate) devices.toggle(item);
+    if (devices.blocked[item.source]) {
+      this.warningUntil = time+1450;
+      devices.blocked[item.source] = false;
+    }
+    if (activate) this.warningUntil = 0;
+    devices.hint = time<this.warningUntil ? '请退开后重试' : deviceAction(item,devices,state)+' · '+item.title;
+  }
+
+  connectGlazing(original:Box3,leaves:DoorBarrier[]){
+    return this.walker.connectGlazing(original,leaves);
+  }
+
+  async prepareInterior(devices?: VillaDevices): Promise<void> {
+    if (this.modelRoot) this.walker.syncLivingFurniture(this.modelRoot);
+    if (devices) {
+      this.devices = devices;
+      this.doors = new VillaDoors(devices,this.walker);
+      this.registerModule(this.doors);
+      this.registerModule(new RoomShadows());
+      const interior = this.modules.get('interior-detail') as InteriorDetail | undefined;
+      interior?.fitout?.connect(this.walker);
+      interior?.sharedBath?.connect(this.walker);
+      interior?.connectTV?.(this.walker);
+      interior?.connectReading?.(this.walker);
+      interior?.connectBalcony?.(this.walker);
+      interior?.family?.connect(this.walker);
+    }
+    this.picker.useVilla();
+    // Keep existing texture bindings. Sharpen oblique views of floors,
+    // slats and the drive without increasing per-material sampler counts.
+    const filter = Math.min(this.compact ? 4 : 8,this.renderer.capabilities.getMaxAnisotropy());
+    if (filter>1) this.scene.traverseVisible(node => {
+      if (!(node instanceof Mesh)) return;
+      for (const mat of Array.isArray(node.material) ? node.material : [node.material]) {
+        if (!(mat instanceof MeshStandardMaterial)) continue;
+        for (const map of [mat.map,mat.normalMap,mat.roughnessMap,mat.metalnessMap]) {
+          if (!map || map.anisotropy>=filter) continue;
+          map.anisotropy = filter;
+          map.needsUpdate = true;
+        }
+      }
+    });
+    this.monitor?.dispose();
+    this.monitor = undefined;
+    if (!this.renderer.extensions.has('EXT_color_buffer_float')) {
+      this.monitor = new RoamMonitor(this.renderer, this.scene);
+      return;
+    }
+    if (this.modelRoot) this.glass ??= new FacadeGlass(this.modelRoot);
+    this.contacts ??= new ContactShadows();
+    this.contacts.setSmooth(this.smoothMode);
+    await this.contacts.prepare(this.renderer, this.scene, this.camera);
+    if (this.disposed || !this.contacts) return;
+    // compileAsync(scene) misses the indoor AO quad and the hidden mirror.
+    // Draw into the real targets while loading without moving the visitor.
+    const probe = this.camera.clone();
+    const contacts = this.contacts;
+    const draw = () => contacts.render(this.renderer, this.scene, probe, false);
+    probe.position.set(-2.06, 5.25, .60);
+    probe.lookAt(4.82, 5.15, .72);
+    draw();
+    const mirrors = this.modules.get('bathroom-mirrors') as BathroomMirrors | undefined;
+    mirrors?.warmup(probe, draw);
+    this.monitor = new RoamMonitor(this.renderer, this.scene);
+  }
+
   private clearModules(): void {
-    for (const module of this.modules.values()) {
+    this.monitor?.dispose();
+    this.monitor = undefined;
+    this.releaseResident();
+    if (this.devices) this.devices.walking = false;
+    this.devices = undefined;
+    this.doors = undefined;
+    this.lightingTime.reset();
+    this.glass?.dispose();
+    this.glass = undefined;
+    this.contacts?.dispose();
+    this.contacts = undefined;
+    // Later modules can wrap materials and lights installed by earlier ones.
+    for (const module of [...this.modules.values()].reverse()) {
       try { module.dispose(); } catch (error) { this.reportError(`模块 ${module.id} 释放失败`, error); }
     }
     this.modules.clear();
   }
 
+  requestPreset(windowView = false): void {
+    this.presetRequested = true;
+    this.windowView = windowView;
+  }
+
+  // Coalesce the HUD request with the villa's synchronous resetAll subscription.
+  // If asset loading failed before that hook was installed the next frame handles it.
+  requestReset(): void { this.resetRequested = true; }
+
+  private clearSnapshot(): void {
+    this.snapshot?.remove();
+    this.snapshot = null;
+  }
+
+  /** Cross-fade the last rendered image for room changes. An orbit path between
+   * floors would pass through walls and slabs. Capture only on a preset change,
+   * immediately after rendering, while WebGL's default framebuffer is valid. */
+  private switchRoom(id: PresetCameraId): void {
+    if (id === 'living' && this.windowView) {
+      this.windowView = false;
+      this.clearSnapshot();
+      this.leaveWalk();
+      this.rig.goToPose({position:[1.08,1.64,1.46],target:[4.46,1.44,5.23]},0);
+    } else if (id === 'living' && this.options.readState?.().safety.fallDetected &&
+               this.modelRoot?.getObjectByName('Character_Resident')) {
+      // The alarm's location action uses the living preset. Keep the whole
+      // patrol aisle clear of both side panels while the alert is active.
+      this.clearSnapshot();
+      this.leaveWalk();
+      this.rig.goToPose({position:[3.58,2.48,4.42],target:[1.4,.59,1.68]},0);
+    } else this.goToPreset(id, 0);
+    if (this.smoothMode || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const snapshot = document.createElement('canvas');
+    snapshot.width = this.canvas.width;
+    snapshot.height = this.canvas.height;
+    const context = snapshot.getContext('2d');
+    if (!context) return;
+    context.drawImage(this.canvas, 0, 0);
+    snapshot.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
+    snapshot.setAttribute('aria-hidden', 'true');
+    this.snapshot = snapshot;
+    this.container.append(snapshot);
+    const fade = snapshot.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 280, easing: 'ease-out', fill: 'forwards' });
+    fade.onfinish = () => { if (this.snapshot === snapshot) this.clearSnapshot(); };
+  }
+
+  inspectSite(view:'gutter'|'tank'|'water'|'switch') {
+    const poses={
+      gutter:[[9,13.8,12],[2,10,5]],
+      tank:[[13.6,4.2,8.4],[8.5,1.1,3.3]],
+      water:[[17,9,16],[5.5,5,4.9]],
+      switch:[[2.04,1.42,.52],[2.32,1.23,-.51]]
+    } as const;
+    this.clearSnapshot();
+    this.leaveWalk();
+    const [position,target]=poses[view];
+    this.rig.goToPose({position:[...position],target:[...target]},0);
+    this.reconcileLoop();
+  }
+
   goToPreset(id: PresetCameraId, durationSeconds = 0.7): void {
     this.assertAlive();
+    this.clearSnapshot();
     this.leaveWalk();
     this.rig.goTo(id, durationSeconds);
     this.reconcileLoop();
@@ -335,27 +561,73 @@ export class HouseViewer {
     this.reconcileLoop();
   }
 
+  private get resident() { return this.modules.get('character') as ResidentCharacter | undefined; }
+  get privateLightTarget(){return privateFixture(this.devices?.zone);}
+  getMapPosition() {
+    const body = this.walker.body;
+    const origin = body?.start ?? this.camera.position;
+    const dir = this.camera.getWorldDirection(this.spawnScratch);
+    return {
+      x: origin.x, z: origin.z, y: origin.y - (body?.radius ?? 1.55),
+      angle: Math.atan2(dir.x, -dir.z) * 180 / Math.PI,
+      mode: body ? (this.thirdPerson ? 'third' as const : 'walk' as const) : 'orbit' as const,
+    };
+  }
+
+  get thirdPerson() { return !!this.walker.thirdPerson; }
+
+  toggleThirdPerson(): void {
+    const state = this.options.readState?.();
+    if (!this.resident?.drive) throw new Error('住户模型尚未就绪，请先使用第一人称漫游。');
+    if (state?.safety.fallDetected || state?.character.currentAction === 'Fall') {
+      throw new Error('请先恢复住户站立状态，再进入第三人称。');
+    }
+    if (!this.walker.active) this.setNavigationMode('walk');
+    this.walker.setThirdPerson(!this.thirdPerson);
+    if (!this.thirdPerson) this.releaseResident();
+    this.nextPrompt = 0;
+    this.canvas.focus({ preventScroll: true });
+    this.options.onNavigationMode?.('walk');
+  }
+
+  private releaseResident() {
+    this.resident?.releaseControl?.();
+    if (this.devices) this.devices.manualAction = undefined;
+  }
+
   setNavigationMode(mode: 'orbit' | 'walk'): void {
     this.assertAlive();
     if (mode === 'walk') {
       if (this.walker.active) return;
+      this.clearSnapshot();
       if (this.status !== 'running') throw new Error('请恢复视口后再进入漫游。');
       if (!this.model) throw new Error('请先加载带地面与墙体的模型。');
       const orbit = this.rig.getPose();
       this.rig.cancelMotion();
       this.rig.setEnabled(false);
       this.picker.setEnabled(false);
+      if (this.selectedName) this.options.onSelect?.(null);
       try {
-        if (this.configuredSpawn && this.configuredLookAt) {
+        const feet = this.spawnScratch.copy(this.camera.position);
+        feet.y -= WALK_DIMENSIONS.eyeHeight;
+        // The living-room camera sits against a partition. Allow one radius of
+        // clearance adjustment, never a search across the room or another floor.
+        const localEntry = !this.options.debug && !!this.configuredSpawn &&
+          this.walker.findStandingPoint(feet);
+        if (!localEntry && this.configuredSpawn && this.configuredLookAt) {
           this.camera.position.fromArray(this.configuredSpawn);
           this.camera.position.y += WALK_DIMENSIONS.eyeHeight;
           this.camera.lookAt(...this.configuredLookAt);
         }
-        this.walker.enter(this.configuredSpawn ? this.spawnScratch.fromArray(this.configuredSpawn) : undefined);
+        this.walker.enter(localEntry ? feet : undefined);
+        if (this.devices) { this.devices.walking = true; this.devices.hint = ''; }
         this.orbitBeforeWalk = orbit;
         this.lastStatePreset = this.options.readState?.().activePresetCamera ?? null;
         this.canvas.focus({ preventScroll: true });
-        this.options.onNavigationMessage?.('漫游中：WASD 移动，左键拖动环顾，Esc 返回进入前的轨道视点；点击面板或切标签会清除按键。');
+        this.options.onNavigationMode?.('walk');
+        this.options.onNavigationMessage?.(this.devices
+          ? 'WASD 移动，Shift 跑步，空格跳跃，左键环顾，V 切换视角，E 操作，Esc 返回。'
+          : 'WASD 移动，左键拖动环顾，Esc 返回。');
       } catch (error) {
         this.walker.exit();
         this.rig.goToPose(orbit, 0);
@@ -368,9 +640,12 @@ export class HouseViewer {
 
   private leaveWalk(): void {
     if (!this.walker?.active) return;
+    if (this.devices) { this.devices.walking = false; this.devices.hint = ''; }
+    this.releaseResident();
     this.walker.exit();
     if (this.orbitBeforeWalk && !this.disposed) this.rig.goToPose(this.orbitBeforeWalk, 0);
     this.orbitBeforeWalk = null;
+    if (!this.disposed) this.options.onNavigationMode?.('orbit');
     this.rig.setEnabled(this.status === 'running');
     this.picker.setEnabled(this.status === 'running');
   }
@@ -423,7 +698,8 @@ export class HouseViewer {
     this.hemisphere.intensity = Math.max(0, state.ambientIntensity);
     if (this.scene.background instanceof Color) this.scene.background.setStyle(state.background);
     this.renderer.toneMappingExposure = Math.min(2, Math.max(0.2, state.exposure));
-    this.fitLighting();
+    // Model bounds are cached on load. A time change only moves the sun.
+    this.repositionSun();
   }
 
   private fitLighting(): void {
@@ -444,7 +720,8 @@ export class HouseViewer {
   }
 
   private repositionSun(): void {
-    const radius = Math.max(4, this.sceneSize.length() * 0.55);
+    const villa = !!this.model?.root.getObjectByName('Site_Ground');
+    const radius = villa ? 21 : Math.max(4, this.sceneSize.length() * 0.55);
     this.sun.target.position.copy(this.sceneCenter);
     this.sun.position.copy(this.sceneCenter).addScaledVector(this.sunDirection, radius * 2 + 5);
     const shadow = this.sun.shadow.camera;
@@ -453,22 +730,30 @@ export class HouseViewer {
     shadow.near = 0.1;
     shadow.far = radius * 4 + 15;
     shadow.updateProjectionMatrix();
-    this.sun.shadow.normalBias = 0.06;
+    this.sun.shadow.normalBias = villa ? 0.014 : 0.06;
+    this.sun.shadow.bias = villa ? -0.00004 : -0.00015;
+    this.sun.shadow.radius = villa ? 1.5 : 1;
     this.sun.shadow.needsUpdate = true;
   }
 
   reset(): void {
     this.assertAlive();
+    this.resetRequested = false;
+    this.presetRequested = false;
+    this.windowView = false;
+    this.clearSnapshot();
     this.leaveWalk();
     // 此方法仅复位本实例效果；正式使用还须先调用成员 C 的 store.resetAll()。
     this.rig.reset();
+    this.lightingTime.reset();
+    this.glass?.reset();
     this.picker.reset();
     this.selectedName = null;
     this.options.onSelect?.(null);
     for (const module of this.modules.values()) {
       try { module.reset(); } catch (error) { this.reportError(`模块 ${module.id} 复位失败`, error); }
     }
-    this.lastStatePreset = null;
+    this.lastStatePreset = 'overview';
     this.emitMetrics();
   }
 
@@ -489,7 +774,13 @@ export class HouseViewer {
     this.width = this.container.clientWidth;
     this.height = this.container.clientHeight;
     if (this.width > 0 && this.height > 0) {
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      const native = Math.min(window.devicePixelRatio || 1, 2);
+      const budget = this.smoothMode ? (this.compact ? 1440*900 : 1920*1080) : 2560*1440;
+      const scale = Math.sqrt(budget/(this.width*this.height));
+      // Apply the pixel budget after DPR. Otherwise a 2x display allocates
+      // a 4K multisample HDR buffer even when the CSS viewport is only 1080p.
+      const ratio = this.options.debug ? native : Math.min(scale, this.smoothMode ? native : Math.max(native, 1.5));
+      if (this.renderer.getPixelRatio() !== ratio) this.renderer.setPixelRatio(ratio);
       this.renderer.setSize(this.width, this.height, false);
       this.camera.aspect = this.width / this.height;
       this.camera.updateProjectionMatrix();
@@ -506,6 +797,7 @@ export class HouseViewer {
       if (this.raf) cancelAnimationFrame(this.raf);
       this.raf = 0;
       this.lastTime = null;
+      this.monitor?.resume();
       this.sampleStart = null;
       this.sampleFrames = 0;
       this.fps = null;
@@ -515,26 +807,113 @@ export class HouseViewer {
     this.emitMetrics();
   }
 
+  private pressureUntil=0;
+  private slowFrames=0;
   private readonly renderFrame = (time: number): void => {
     this.raf = 0;
     if (this.status !== 'running') return;
+    // Follow display cadence, leaving the GPU time for newly visible rooms.
+    // 165 Hz -> 55, 144 Hz -> 72, 120 Hz -> 60, 60 Hz -> 60.
+    // After a foreground stall leave graphics scheduling headroom for a
+    // few seconds, without reallocating targets or lowering resolution.
+    const gap=this.lastTime===null?0:time-this.lastTime;
+    const recovering=this.smoothMode && time<this.pressureUntil;
+    if (this.smoothMode && this.lastTime!==null && gap<(recovering?19:12.8)) {
+      this.raf=requestAnimationFrame(this.renderFrame);
+      return;
+    }
+    this.slowFrames=gap>40?Math.min(12,this.slowFrames+3):Math.max(0,this.slowFrames-1);
+    if(gap>150 || this.slowFrames>=9)this.pressureUntil=time+4000;
     const deltaSeconds = this.lastTime === null ? 0 : Math.min(Math.max((time - this.lastTime) / 1000, 0), 0.1);
     this.lastTime = time;
     try {
+      const probe=this.monitor;
+      const trace=probe?.start(time,performance.now());
+      let mark=performance.now();
+      if (this.resetRequested) this.reset();
       const state = this.options.readState?.();
+      const lighting=state && this.modules.has('villa-lighting')
+        ? this.lightingTime.sample(state,deltaSeconds,this.reducedMotion.matches,this.smoothMode) : state;
+      if (this.thirdPerson && (state?.safety.fallDetected || state?.character.currentAction === 'Fall')) {
+        this.leaveWalk();
+      }
+      if (this.walker.active) {
+        this.walker.update(deltaSeconds);
+        const pose = this.walker.thirdPerson;
+        if (pose) {
+          this.resident?.drive(pose);
+          if (this.devices) this.devices.manualAction = pose.jumpPhase!=null ? 'Jump' : pose.speed>1.75 ? 'Run' : pose.speed > .05 ? 'Walk' : 'Idle';
+        }
+      }
+      if(this.devices) {
+        const zone=this.walker.active ? sensorZone(this.getMapPosition(),this.devices.zone) : undefined;
+        if(this.devices.zone!==zone) this.devices.zone=zone;
+        const key=zone ? bedrooms[zone] : undefined;
+        if(this.devices.occupiedBedroom!==key)this.devices.occupiedBedroom=key;
+      }
+      if(trace) trace.walk=+(performance.now()-mark).toFixed(2);
+      mark=performance.now();
+      let roomCut: PresetCameraId | null = null;
       if (state) {
-        if (state.activePresetCamera !== this.lastStatePreset) {
-          this.goToPreset(state.activePresetCamera);
-          this.lastStatePreset = state.activePresetCamera;
+        const next = state.activePresetCamera;
+        if (this.presetRequested || next !== this.lastStatePreset) {
+          const prev = this.lastStatePreset;
+          this.presetRequested = false;
+          if (!prev) this.goToPreset(next, 0);
+          else if (!this.walker.active && (prev === 'overview' || prev === 'roof') &&
+                   (next === 'overview' || next === 'roof')) this.goToPreset(next);
+          else if (this.smoothMode) this.switchRoom(next);
+          else roomCut = next;
+          this.lastStatePreset = next;
         }
         this.selectedName = state.selectedObjectName;
         this.picker.update(deltaSeconds, state);
-        for (const module of this.modules.values()) module.update(deltaSeconds, state);
+        for (const module of this.modules.values()) {
+          const start=performance.now();
+          module.update(deltaSeconds,lighting && lightModules.has(module.id) ? lighting : state);
+          const duration=performance.now()-start;
+          if (trace && duration>trace.moduleMs && duration>=.5) {
+            trace.module=module.id;
+            trace.moduleMs=+duration.toFixed(2);
+          }
+        }
       } else this.picker.refresh();
-      if (this.walker.active) this.walker.update(deltaSeconds);
+      if (trace) trace.update=+(performance.now()-mark).toFixed(2);
+      mark=performance.now();
+      if (this.walker.active) this.checkInteraction(false);
       else this.rig.update(deltaSeconds);
-      this.renderer.render(this.scene, this.camera);
+      if (trace) {
+        trace.pick=+(performance.now()-mark).toFixed(2);
+        probe?.beginDraw(trace);
+      }
+      mark=performance.now();
+      try {
+        if (lighting) this.glass?.render(this.renderer,this.scene,this.camera,lighting.comfort.sunHour,lighting.smart.sceneMode);
+        if (trace) trace.glass=+(performance.now()-mark).toFixed(2);
+        mark=performance.now();
+        if (this.contacts) {
+          this.contacts.render(this.renderer, this.scene, this.camera,true,recovering);
+        } else this.renderer.render(this.scene, this.camera);
+      } finally {
+        if(trace) probe?.endDraw(trace);
+      }
+      if(trace) {
+        trace.render=+(performance.now()-mark).toFixed(2);
+        trace.recovering=recovering;
+        trace.zone=this.devices?.zone;
+        trace.tab=state?.activeTab;
+        trace.targetHour=state?.comfort.sunHour;
+      }
+      if (!this.options.debug && !recovering && state) {
+        const start=performance.now();
+        this.clockBackdrop.sample(this.renderer.getContext() as WebGL2RenderingContext,this.canvas,time,this.camera,
+          state.comfort.sunHour+'|'+state.smart.sceneMode+'|'+state.smart.livingLightOn+'|'+(trace?.power??0)+'|'+this.width+'|'+this.height);
+        if(trace)trace.clock=+(performance.now()-start).toFixed(2);
+      }
+      if (roomCut) this.switchRoom(roomCut);
       this.frames += 1;
+      if(trace) probe?.finish(trace,this.camera,this.thirdPerson?'third':this.walker.active?'walk':'orbit',
+        lighting?.comfort.sunHour??0,this.smoothMode);
       if (this.sampleStart === null) {
         this.sampleStart = time;
         this.sampleFrames = 0;
@@ -560,13 +939,21 @@ export class HouseViewer {
   private readonly onVisibilityChange = (): void => { this.reconcileLoop(); };
   private readonly onContextLost = (event: Event): void => {
     event.preventDefault();
+    this.monitor?.dispose();
+    this.monitor = undefined;
+    this.clockBackdrop.reset();
     this.contextLost = true;
     this.reconcileLoop();
     this.options.onError?.('WebGL 上下文已丢失；恢复后可继续，也可点击“重建视口”。');
   };
   private readonly onContextRestored = (): void => {
     if (this.disposed) return;
+    this.glass?.reset();
     this.contextLost = false;
+    if (this.contacts || this.devices) this.monitor = new RoamMonitor(this.renderer, this.scene);
+    this.scene.traverse(node => {
+      if ('shadow' in node && node.shadow instanceof LightShadow) node.shadow.needsUpdate = true;
+    });
     this.reconcileLoop();
   };
 
@@ -620,10 +1007,7 @@ export class HouseViewer {
     this.removeInputPolicy();
     this.rig.dispose();
     this.walker.dispose();
-    this.whitebox?.dispose();
-    this.whitebox = null;
-    this.model?.dispose();
-    this.model = null;
+    this.releaseModel();
     this.loader.dispose();
     this.grid.geometry.dispose();
     if (Array.isArray(this.grid.material)) this.grid.material.forEach((material) => material.dispose());
@@ -632,6 +1016,7 @@ export class HouseViewer {
     this.floorMaterial.dispose();
     this.sun.shadow.dispose();
     this.scene.clear();
+    this.clockBackdrop.dispose(this.renderer.getContext() as WebGL2RenderingContext);
     this.renderer.dispose();
     this.renderer.forceContextLoss();
     this.canvas.remove();

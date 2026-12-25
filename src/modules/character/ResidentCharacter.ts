@@ -1,7 +1,12 @@
+import { StairPose } from './StairPose';
+import type { StairFlight } from '../../core/navigation/VillaStairs';
 import * as THREE from 'three';
 import type { CharacterAction, FeatureModule, HouseState } from '../../types/houseState';
 import { daylightAt } from './VillaDaylight';
 
+type Motion = CharacterAction | 'Run' | 'Jump';
+// One full 24-frame cycle, measured at the planted foot (63 mm/frame).
+const WALK_STRIDE = 1.512;
 const ACTIONS: readonly CharacterAction[] = ['Idle', 'Walk', 'Wave', 'Fall'];
 // Tangency points of the two straight runs in the clear aisle, in house metres.
 const PATROL_EAST = 1.65;
@@ -11,7 +16,7 @@ const TURN_RADIUS = 0.32;
 const STRAIGHT = PATROL_SOUTH - PATROL_NORTH;
 const HALF_TURN = Math.PI * TURN_RADIUS;
 const LAP = 2 * (STRAIGHT + HALF_TURN);
-const WALK_METRES_PER_SECOND = 0.94;
+const WALK_METRES_PER_SECOND = 1.19;
 const FADE_SECONDS = 0.2;
 const SOLID_SHADOWS = new Set(['Body', 'Tops', 'Bottoms', 'Shoes', 'Hair']);
 
@@ -26,10 +31,16 @@ export class ResidentCharacter implements FeatureModule {
 
   private readonly model: THREE.Group;
   private readonly mixer: THREE.AnimationMixer;
-  private readonly clips = new Map<CharacterAction, THREE.AnimationClip>();
-  private readonly actions = new Map<CharacterAction, THREE.AnimationAction>();
+  private readonly clips = new Map<Motion, THREE.AnimationClip>();
+  private readonly actions = new Map<Motion, THREE.AnimationAction>();
   private readonly skin = new Set<THREE.MeshStandardMaterial>();
   private playingAction: THREE.AnimationAction | null = null;
+  private saved?: { position: THREE.Vector3; yaw: number; visible: boolean; pickable: unknown };
+  private manualHeading = 0;
+  private readonly steps:StairPose;
+  private flight?:StairFlight;
+  private manualSpeed = 0;
+  private jumpPhase?:number;
   private patrolDistance = 0;
   private active = false;
   private disposed = false;
@@ -43,7 +54,12 @@ export class ResidentCharacter implements FeatureModule {
       throw new Error('Missing Character_Resident in the resident model');
     }
 
+    this.steps=new StairPose(this.model);
     this.mixer = new THREE.AnimationMixer(this.model);
+    for(const name of ['Run','Jump'] as const){
+      const clip=asset.animations.find(a=>a.name===name);
+      if(clip)this.clips.set(name,clip);
+    }
     for (const name of ACTIONS) {
       const clip = asset.animations.find(clip => clip.name === name);
       if (!clip) throw new Error(`Missing resident animation ${name}`);
@@ -75,7 +91,7 @@ export class ResidentCharacter implements FeatureModule {
     rootModel.add(this.model);
     for (const [name, clip] of this.clips) {
       const action = this.mixer.clipAction(clip);
-      if (name === 'Fall' || name === 'Wave') {
+      if (name === 'Fall' || name === 'Wave' || name === 'Jump') {
         action.setLoop(THREE.LoopOnce, 1);
         action.clampWhenFinished = true;
       }
@@ -85,6 +101,36 @@ export class ResidentCharacter implements FeatureModule {
     this.reset();
   }
 
+  /** Temporarily lend this single resident to navigation, preserving the patrol. */
+  drive(pose: { feet: THREE.Vector3; heading: number; speed: number; visible: boolean; jumpPhase?:number; flight?:StairFlight }): void {
+    const m = this.model;
+    if (!this.saved) {
+      this.saved = { position: m.position.clone(), yaw: m.rotation.y, visible: m.visible, pickable: m.userData.pickable };
+      m.userData.pickable = false;
+      m.rotation.y = pose.heading;
+    }
+    m.position.copy(pose.feet);
+    m.visible = pose.visible;
+    this.flight=pose.flight;
+    this.manualHeading = pose.heading;
+    this.jumpPhase=pose.jumpPhase;
+    this.manualSpeed = pose.speed;
+  }
+
+  releaseControl(): void {
+    if (!this.saved) return;
+    this.steps.restore();
+    this.flight=undefined;
+    const m = this.model;
+    m.position.copy(this.saved.position);
+    m.rotation.y = this.saved.yaw;
+    m.visible = this.saved.visible;
+    if (this.saved.pickable === undefined) delete m.userData.pickable;
+    else m.userData.pickable = this.saved.pickable;
+    this.playingAction?.setEffectiveTimeScale(1);
+    this.saved = undefined;
+  }
+
   update(deltaSeconds: number, state: HouseState): void {
     if (!this.active || !Number.isFinite(deltaSeconds) || deltaSeconds <= 0) return;
 
@@ -92,7 +138,35 @@ export class ResidentCharacter implements FeatureModule {
     const day = daylightAt(state.comfort.sunHour);
     const bounce = THREE.MathUtils.lerp(state.smart.livingLightOn ? .15 : .01, .04, day);
     for (const mat of this.skin) mat.emissiveIntensity = bounce;
+    if (this.saved && currentAction !== 'Fall') {
+      this.steps.restore();
+      const flight=this.flight;
+      const running=this.manualSpeed>1.75 && this.clips.has('Run');
+      const jumping=this.jumpPhase!==undefined && this.clips.has('Jump');
+      const walking=flight!==undefined || this.manualSpeed>.05;
+      this.play(jumping?'Jump':running?'Run':walking?'Walk':'Idle');
+      const action=this.playingAction!;
+      if(flight){
+        action.setEffectiveTimeScale(0);
+        action.time=this.steps.cycle(flight,this.manualSpeed>.05,deltaSeconds)*action.getClip().duration;
+      }else if(jumping){
+        action.setEffectiveTimeScale(0);
+        action.time=this.jumpPhase!*action.getClip().duration;
+      }else{
+        // Source stride lengths, measured over one walk or three jog cycles.
+        const stride=running?4.74:WALK_STRIDE;
+        action.setEffectiveTimeScale(this.manualSpeed>.05?
+          this.manualSpeed*action.getClip().duration/stride:1);
+      }
+      this.face(this.manualHeading, deltaSeconds);
+      this.mixer.update(deltaSeconds);
+      if(flight)this.steps.apply(flight);
+      return;
+    }
+    this.releaseControl();
     this.play(currentAction);
+    if(currentAction==='Walk')this.playingAction?.setEffectiveTimeScale(
+      WALK_METRES_PER_SECOND*this.playingAction.getClip().duration/WALK_STRIDE);
 
     if (currentAction === 'Fall') {
       // Aim down the longer half of the aisle, away from the raised edge of the rug.
@@ -122,6 +196,7 @@ export class ResidentCharacter implements FeatureModule {
   }
 
   reset(): void {
+    this.releaseControl();
     this.mixer.stopAllAction();
     this.playingAction = null;
     this.patrolDistance = 0;
@@ -136,6 +211,7 @@ export class ResidentCharacter implements FeatureModule {
 
   dispose(): void {
     if (this.disposed) return;
+    this.releaseControl();
     this.disposed = true;
     this.active = false;
     this.mixer.stopAllAction();
@@ -174,12 +250,18 @@ export class ResidentCharacter implements FeatureModule {
     this.model.rotation.y = THREE.MathUtils.damp(yaw, yaw + shortest, 14, deltaSeconds);
   }
 
-  private play(name: CharacterAction): void {
+  private play(name: Motion): void {
     const next = this.actions.get(name);
     if (!next || next === this.playingAction) return;
 
     next.reset().setEffectiveTimeScale(1).setEffectiveWeight(1).play();
-    this.playingAction?.crossFadeTo(next, FADE_SECONDS, false);
+    const prev=this.playingAction?.getClip();
+    if(prev && ((prev.name==='Walk'&&name==='Run')||(prev.name==='Run'&&name==='Walk'))){
+      const phase=this.playingAction!.time/prev.duration*(prev.name==='Run'?3:1);
+      next.time=phase%1*next.getClip().duration/(name==='Run'?3:1);
+    }
+    const fade=name==='Jump' ? .086 : prev?.name==='Jump' ? .12 : FADE_SECONDS;
+    this.playingAction?.crossFadeTo(next, fade, false);
     this.playingAction = next;
   }
 }

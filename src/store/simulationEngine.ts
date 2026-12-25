@@ -61,6 +61,57 @@ export interface EcoWindowComparison {
   tempDiffC: number;
 }
 
+export interface VillaEnergyContext {
+  readonly activeRoomLightCount?: number;
+  readonly activeMirrorLightCount?: number;
+  readonly activeExhaustFanCount?: number;
+  readonly kitchenHoodRunning?: boolean;
+}
+
+export interface PowerBreakdown {
+  readonly baseApplianceKw: number;
+  readonly hvacKw: number;
+  readonly lightingKw: number;
+  readonly ventilationKw: number;
+  readonly totalLoadKw: number;
+  readonly solarGenerationKw: number;
+  readonly solarOffsetKw: number;
+  readonly gridDrawKw: number;
+  readonly solarSurplusKw: number;
+  readonly solarSelfSufficiencyPct: number;
+}
+
+export interface EnergySavingsSummary {
+  readonly baselineDailyKwh: number;
+  readonly currentGridDailyKwh: number;
+  readonly solarDailyKwh: number;
+  readonly dailySavedKwh: number;
+  readonly savedPercent: number;
+  readonly dailySavedYuan: number;
+  readonly monthlySavedYuan: number;
+  readonly dailyCo2SavedKg: number;
+}
+
+export interface VillaVentilationContext {
+  readonly kitchenHoodRunning: boolean;
+  readonly activeExhaustFanCount: number;
+  readonly openExteriorDoorCount: number;
+}
+
+export type VentilationModeLevel = 'sealed' | 'gentle' | 'cross' | 'boost';
+
+export interface VentilationSummary {
+  readonly ach: number;
+  readonly level: VentilationModeLevel;
+  readonly label: string;
+  readonly naturalOpenCount: number;
+  readonly mechanicalActiveCount: number;
+  readonly hint: string;
+}
+
+const ELECTRICITY_PRICE_YUAN_PER_KWH = 0.65;
+const GRID_CO2_KG_PER_KWH = 0.57;
+
 const DEG_TO_RAD = Math.PI / 180;
 const RAD_TO_DEG = 180 / Math.PI;
 // Guangzhou / SYSU latitude (23.1 deg N) and early-summer solar declination (+12 deg)
@@ -110,7 +161,7 @@ export function sanitizeSunHour(hour: number): number {
   if (!Number.isFinite(hour)) {
     return DEFAULT_SUN_HOUR;
   }
-  return roundTo(clamp(hour, SUN_HOUR_MIN, SUN_HOUR_MAX), 1);
+  return Math.round(clamp(hour, SUN_HOUR_MIN, SUN_HOUR_MAX) * 60) / 60;
 }
 
 export function sanitizeColorTemp(kelvin: number): number {
@@ -156,18 +207,19 @@ export function createDefaultComfortControls(): Pick<
 
 export function createDefaultGreenControls(): Pick<
   HouseState['green'],
-  'solarEnabled' | 'rainwaterRecycleActive' | 'energySavingMode'
+  'solarEnabled' | 'rainwaterRecycleActive' | 'energySavingMode' | 'raining' | 'fastIrrigation' | 'tankLitres' | 'tankCapacity' | 'irrigationRate' | 'collectionRate' | 'overflowRate'
 > {
   return {
     solarEnabled: true,
     rainwaterRecycleActive: false,
+    raining:false,fastIrrigation:false,tankLitres:315,tankCapacity:400,irrigationRate:0,collectionRate:0,overflowRate:0,
     energySavingMode: false,
   };
 }
 
 export function createDefaultSmart(): HouseState['smart'] {
   return {
-    sceneMode: 'home',
+    sceneMode: 'home',period:'day',livingManual:false,
     livingLightOn: false,
     lightColorTemp: DEFAULT_LIGHT_COLOR_TEMP,
     curtainOpenRatio: DEFAULT_CURTAIN_OPEN_RATIO,
@@ -285,12 +337,15 @@ function getOutdoorNoiseDb(hour: number): number {
   return 44;
 }
 
-export function computeComfortMetrics(state: HouseState): ComfortMetrics {
+export function computeComfortMetrics(state: HouseState, {passive=false,naturalOnly=false,referenceGlass=false}:{passive?:boolean;naturalOnly?:boolean;referenceGlass?:boolean}={}): ComfortMetrics {
   const sunGeom = computeSunGeometry(state.comfort.sunHour);
   const solarFactor = clamp(sunGeom.irradianceWm2 / 820, 0, 1);
   const outdoorTemp = getOutdoorTemp(sunGeom.hour);
-  const { windowOpen, ecoWindowEnabled } = state.comfort;
-  const { curtainOpenRatio, acRunning, livingLightOn, lightColorTemp } = state.smart;
+  const { ecoWindowEnabled } = state.comfort;
+  const { curtainOpenRatio, livingLightOn, lightColorTemp } = state.smart;
+  // Passive reference for rooms outside the living-room AC and window.
+  const windowOpen=!passive && state.comfort.windowOpen;
+  const acRunning=!passive && state.smart.acRunning;
   const { energySavingMode } = state.green;
   const { fireAlarmActive } = state.safety;
 
@@ -350,7 +405,7 @@ export function computeComfortMetrics(state: HouseState): ComfortMetrics {
 
   // Geometric optics illuminance: diffuse sky + Lambert direct N·L * curtain & glass transmittance
   const naturalTransmission =
-    (0.22 + 0.78 * curtainOpenRatio) *
+    (referenceGlass ? 1 : 0.22 + 0.78 * curtainOpenRatio) *
     (windowOpen ? 1.08 : 0.96) *
     (effectiveEcoWindow ? 0.95 : 1.0);
   const diffuseSkyLux =
@@ -367,7 +422,7 @@ export function computeComfortMetrics(state: HouseState): ComfortMetrics {
   const lightLinear = kelvinToLinearRgb(sanitizeColorTemp(lightColorTemp));
   const relativeLuminance =
     0.2126 * lightLinear.r + 0.7152 * lightLinear.g + 0.0722 * lightLinear.b;
-  const artificialLux = livingLightOn ? 235 * (0.72 + 0.28 * relativeLuminance) : 0;
+  const artificialLux = livingLightOn && !naturalOnly ? 235 * (0.72 + 0.28 * relativeLuminance) : 0;
 
   return {
     indoorTemp: roundTo(clamp(indoorTemp, 14, 45), 1),
@@ -512,6 +567,203 @@ export function computeHourlyEnergySeries(state: HouseState): HourlyEnergySeries
   };
 }
 
+export function getEstimatedDailyRainwaterLiters(state: HouseState): number {
+  if (!state.green.rainwaterRecycleActive) {
+    return 0;
+  }
+  return state.green.energySavingMode ? 180 : 145;
+}
+
+export function computePowerBreakdown(
+  state: HouseState,
+  ctx: VillaEnergyContext = {},
+): PowerBreakdown {
+  const hour = state.comfort.sunHour;
+  const hIndex = Math.floor(normalizeHour(hour)) % 24;
+  const baseProfile = BASE_APPLIANCE_PROFILE_KW[hIndex] ?? 1.0;
+  const outdoorTemp = getOutdoorTemp(hour);
+  const solarFactor = getSolarFactor(hour);
+  const effectiveEcoWindow =
+    state.comfort.ecoWindowEnabled && !state.comfort.windowOpen;
+
+  const thermalDelta = Math.abs(outdoorTemp - 24);
+  let rawHvac = 0.25 + thermalDelta * (effectiveEcoWindow ? 0.045 : 0.11);
+  if (state.smart.acRunning) {
+    rawHvac += state.comfort.windowOpen ? 1.55 : 0.95;
+  }
+
+  const extraRoomLights = Math.max(0, ctx.activeRoomLightCount ?? 0);
+  const extraMirrorLights = Math.max(0, ctx.activeMirrorLightCount ?? 0);
+  let rawLighting = solarFactor < 0.2 ? 0.35 : 0.08;
+  if (state.smart.livingLightOn) {
+    rawLighting += 0.22;
+  }
+  rawLighting += extraRoomLights * 0.06 + extraMirrorLights * 0.025;
+
+  const activeFans = Math.max(0, ctx.activeExhaustFanCount ?? 0);
+  const rawVentilation =
+    (ctx.kitchenHoodRunning ? 0.26 : 0) + activeFans * 0.045;
+
+  const ecoScale = effectiveEcoWindow ? 0.88 : 1;
+  const savingScale = state.green.energySavingMode ? 0.74 : 1;
+  const scale = ecoScale * savingScale;
+
+  const baseApplianceKw = roundTo(baseProfile * scale, 2);
+  const hvacKw = roundTo(rawHvac * scale, 2);
+  const lightingKw = roundTo(rawLighting * scale, 2);
+  const ventilationKw = roundTo(rawVentilation * scale, 2);
+  const totalLoadKw = roundTo(
+    Math.max(0.15, baseApplianceKw + hvacKw + lightingKw + ventilationKw),
+    2,
+  );
+
+  const solarGenerationKw = roundTo(
+    computeSolarKwAtHour(hour, state.green.solarEnabled),
+    2,
+  );
+  const solarOffsetKw = roundTo(Math.min(totalLoadKw, solarGenerationKw), 2);
+  const gridDrawKw = roundTo(Math.max(0, totalLoadKw - solarGenerationKw), 2);
+  const solarSurplusKw = roundTo(
+    Math.max(0, solarGenerationKw - totalLoadKw),
+    2,
+  );
+  const solarSelfSufficiencyPct =
+    totalLoadKw > 0
+      ? Math.round(clamp((solarOffsetKw / totalLoadKw) * 100, 0, 100))
+      : 0;
+
+  return {
+    baseApplianceKw,
+    hvacKw,
+    lightingKw,
+    ventilationKw,
+    totalLoadKw,
+    solarGenerationKw,
+    solarOffsetKw,
+    gridDrawKw,
+    solarSurplusKw,
+    solarSelfSufficiencyPct,
+  };
+}
+
+export function computeEnergySavingsSummary(
+  state: HouseState,
+  hourlySeries?: HourlyEnergySeries,
+): EnergySavingsSummary {
+  const series = hourlySeries ?? computeHourlyEnergySeries(state);
+  let baselineSum = 0;
+  let gridSum = 0;
+  let solarSum = 0;
+
+  for (let i = 0; i < 24; i += 1) {
+    baselineSum += series.baselineLoadKw[i] ?? 0;
+    gridSum += series.currentGridKw[i] ?? 0;
+    solarSum += series.solarGenerationKw[i] ?? 0;
+  }
+
+  const baselineDailyKwh = roundTo(baselineSum, 1);
+  const currentGridDailyKwh = roundTo(gridSum, 1);
+  const solarDailyKwh = roundTo(solarSum, 1);
+  const dailySavedKwh = Math.max(0, roundTo(baselineSum - gridSum, 1));
+  const savedPercent =
+    baselineDailyKwh > 0
+      ? Math.round(clamp((dailySavedKwh / baselineDailyKwh) * 100, 0, 100))
+      : 0;
+  const dailySavedYuan = roundTo(
+    dailySavedKwh * ELECTRICITY_PRICE_YUAN_PER_KWH,
+    2,
+  );
+  const monthlySavedYuan = roundTo(dailySavedYuan * 30, 1);
+  const dailyCo2SavedKg = roundTo(dailySavedKwh * GRID_CO2_KG_PER_KWH, 2);
+
+  return {
+    baselineDailyKwh,
+    currentGridDailyKwh,
+    solarDailyKwh,
+    dailySavedKwh,
+    savedPercent,
+    dailySavedYuan,
+    monthlySavedYuan,
+    dailyCo2SavedKg,
+  };
+}
+
+export function computeVentilationSummary(
+  state: HouseState,
+  ctx: VillaVentilationContext,
+): VentilationSummary {
+  const openExteriorDoors = Math.max(0, ctx.openExteriorDoorCount);
+  const activeFans = Math.max(0, ctx.activeExhaustFanCount);
+  const naturalOpenCount = (state.comfort.windowOpen ? 1 : 0) + openExteriorDoors;
+  const mechanicalActiveCount = (ctx.kitchenHoodRunning ? 1 : 0) + activeFans;
+  const effectiveEcoWindow =
+    state.comfort.ecoWindowEnabled && !state.comfort.windowOpen;
+
+  let rawAch = effectiveEcoWindow ? 0.3 : 0.6;
+  if (state.comfort.windowOpen) {
+    rawAch += 2.4;
+  }
+  rawAch += openExteriorDoors * 0.85;
+  if (state.comfort.windowOpen && openExteriorDoors >= 1) {
+    rawAch += 0.6;
+  }
+  if (ctx.kitchenHoodRunning) {
+    rawAch += 1.8;
+  }
+  rawAch += activeFans * 0.55;
+
+  const ach = roundTo(clamp(rawAch, 0.2, 9.5), 1);
+
+  if (
+    mechanicalActiveCount >= 2 ||
+    (ctx.kitchenHoodRunning && naturalOpenCount >= 1)
+  ) {
+    return {
+      ach,
+      level: 'boost',
+      label: '强力排烟换气',
+      naturalOpenCount,
+      mechanicalActiveCount,
+      hint: '机械排风与自然补风协同运行，快速排出油烟湿气',
+    };
+  }
+
+  if (state.comfort.windowOpen && openExteriorDoors >= 1) {
+    return {
+      ach,
+      level: 'cross',
+      label: '立体穿堂通风',
+      naturalOpenCount,
+      mechanicalActiveCount,
+      hint: '1F 南窗与高层阳台/屋顶门形成竖向拔风气流',
+    };
+  }
+
+  if (naturalOpenCount >= 1 || mechanicalActiveCount >= 1) {
+    return {
+      ach,
+      level: 'gentle',
+      label: '局部通风换气',
+      naturalOpenCount,
+      mechanicalActiveCount,
+      hint: state.comfort.windowOpen
+        ? '1F 南窗已开启（3D 气流粒子生效），可联动阳台门增强拔风'
+        : '局部排风/门扇运行中，室内维持温和换气',
+    };
+  }
+
+  return {
+    ach,
+    level: 'sealed',
+    label: state.comfort.ecoWindowEnabled ? '密闭隔音节能' : '门窗密闭',
+    naturalOpenCount,
+    mechanicalActiveCount,
+    hint: state.comfort.ecoWindowEnabled
+      ? '三层外窗与排风口闭合，节能隔音窗处于最佳降噪保温态'
+      : '外窗与排风口已关闭，切换节能隔音窗可对比降噪保温收益',
+  };
+}
+
 export function computeGreenMetrics(
   state: HouseState,
   hourlySeries?: HourlyEnergySeries,
@@ -538,17 +790,19 @@ export function computeGreenMetrics(
     netSavedKwh += baseline - currentGrid;
   }
 
-  const waterSavedLiters = state.green.rainwaterRecycleActive
-    ? state.green.energySavingMode
-      ? 180
-      : 145
-    : 0;
+  // Preserve live 3D GardenRainwater drip-irrigation accumulation instead of
+  // overwriting it with a static placeholder on unrelated HUD interactions.
+  const preservedWaterLiters =
+    Number.isFinite(state.green.waterSavedLiters) &&
+    state.green.waterSavedLiters > 0
+      ? roundTo(state.green.waterSavedLiters, 2)
+      : 0;
 
   return {
     solarPowerKw: roundTo(solarPowerKw, 2),
     gridPowerUsageKw: roundTo(gridPowerUsageKw, 2),
     dailySavedKwh: Math.max(0, roundTo(netSavedKwh, 1)),
-    waterSavedLiters,
+    waterSavedLiters: preservedWaterLiters,
   };
 }
 
