@@ -77,7 +77,7 @@ async function mountScene(pinia: Pinia, map: { scene: HouseScene | null }): Prom
   map.scene = scene;
   // Actions fire even when the user clicks the already selected preset or resets
   // an unchanged store. Register before the asset modules install their hooks.
-  const unsubscribe = store.$onAction(({ name, after }) => {
+  const unsubscribe = store.$onAction(({ name, args, after }) => {
     if (name === 'setActivePresetCamera') after(() => {
       if (store.selectedObjectName?.startsWith('villa:')) store.setSelectedObject(null);
       scene?.sceneViewer?.requestPreset();
@@ -91,6 +91,18 @@ async function mountScene(pinia: Pinia, map: { scene: HouseScene | null }): Prom
       store.setActivePresetCamera('living');
       viewer.requestPreset(true);
     });
+    if (name === 'triggerFire') after(() => {
+      const viewer = scene?.sceneViewer;
+      if (document.querySelector('.atlas') || scene?.navigationMode !== 'orbit' || !viewer?.modelRoot) return;
+      const zone = args[0] === 'living' ? 'living' : 'kitchen';
+      viewer.inspectSite(zone === 'living' ? 'fireLiving' : 'fireKitchen');
+    });
+    if (name === 'triggerFallDetection') after(() => {
+      const viewer = scene?.sceneViewer;
+      if (document.querySelector('.atlas') || scene?.navigationMode !== 'orbit' || !viewer?.modelRoot) return;
+      viewer.inspectSite('fall');
+    });
+    if (name === 'resetSafety') after(() => { scene?.resetSafety(); });
     if (name === 'resetAll') after(() => { scene?.sceneViewer?.requestReset(); });
   });
 

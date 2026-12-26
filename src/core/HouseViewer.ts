@@ -512,17 +512,21 @@ export class HouseViewer {
     fade.onfinish = () => { if (this.snapshot === snapshot) this.clearSnapshot(); };
   }
 
-  inspectSite(view:'gutter'|'tank'|'water'|'switch') {
+  inspectSite(view:'gutter'|'tank'|'water'|'switch'|'fireKitchen'|'fireLiving'|'fall') {
     const poses={
       gutter:[[9,13.8,12],[2,10,5]],
       tank:[[13.6,4.2,8.4],[8.5,1.1,3.3]],
       water:[[17,9,16],[5.5,5,4.9]],
-      switch:[[2.04,1.42,.52],[2.32,1.23,-.51]]
+      switch:[[2.04,1.42,.52],[2.32,1.23,-.51]],
+      fireKitchen:[[-5.15,1.88,-1.75],[-3.30,1.12,-4.65]],
+      fireLiving:[[1.55,2.05,4.35],[3.65,0.95,1.65]],
+      fall:[[4.05,2.15,3.85],[1.65,0.48,1.75]]
     } as const;
     this.clearSnapshot();
     this.leaveWalk();
     const [position,target]=poses[view];
-    this.rig.goToPose({position:[...position],target:[...target]},0);
+    const duration = view === 'fireKitchen' || view === 'fireLiving' || view === 'fall' ? 0.55 : 0;
+    this.rig.goToPose({position:[...position],target:[...target]}, duration);
     this.reconcileLoop();
   }
 

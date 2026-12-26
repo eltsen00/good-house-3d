@@ -20,6 +20,7 @@ import { BathroomMirrors } from './environment/BathroomMirrors';
 import type { ViewerMetrics } from './HouseViewer';
 import type { HouseState } from '../types/houseState';
 import { ComfortModule } from '../modules/comfort/ComfortModule';
+import { SafetyModule } from '../modules/safety/SafetyModule';
 import { mountFurnishedHouse } from '../modules/character/FurnishedHouseScene';
 
 export type ScenePhase = 'idle' | 'mounting' | 'loading' | 'ready' | 'degraded' | 'error' | 'disposed';
@@ -65,6 +66,7 @@ async function composeFurnishedHouse(viewer: HouseViewer, signal: AbortSignal): 
 
 export class HouseScene {
   private viewer: HouseViewer | null = null;
+  private safetyModule: SafetyModule | null = null;
   private abort: AbortController | null = null;
   private started = false;
   private phase: ScenePhase = 'idle';
@@ -112,6 +114,8 @@ export class HouseScene {
       if (abort.signal.aborted || this.viewer !== viewer) return;
       const comfortIssue = this.registerComfort(viewer);
       if (comfortIssue) this.deps.onNotice?.(comfortIssue);
+      const safetyIssue = this.registerSafety(viewer);
+      if (safetyIssue) this.deps.onNotice?.(safetyIssue);
       this.setPhase('ready');
       void composition;
     } catch (error) {
@@ -119,6 +123,8 @@ export class HouseScene {
       const detail = describeError(error);
       const comfortIssue = viewer.modelRoot ? this.registerComfort(viewer) : null;
       if (comfortIssue) this.deps.onNotice?.(comfortIssue);
+      const safetyIssue = viewer.modelRoot ? this.registerSafety(viewer) : null;
+      if (safetyIssue) this.deps.onNotice?.(safetyIssue);
       if (viewer.modelRoot) {
         // 房屋已经在渲染，只是人物/绿色等子模块没挂上：保留场景并明确降级。
         this.setPhase('degraded', detail);
@@ -131,6 +137,7 @@ export class HouseScene {
   stop(): void {
     this.abort?.abort();
     this.abort = null;
+    this.safetyModule = null;
     const viewer = this.viewer;
     this.viewer = null;
     if (viewer) {
@@ -150,6 +157,11 @@ export class HouseScene {
     try { this.viewer?.reset(); } catch (error) { this.deps.onNotice?.(`视口复位失败：${describeError(error)}`); }
   }
 
+  /** 单独复位安全模块三维特效（供安全演示独立重置调用）。 */
+  resetSafety(): void {
+    try { this.safetyModule?.reset(); } catch (error) { this.deps.onNotice?.(`安全模块复位失败：${describeError(error)}`); }
+  }
+
   /** 技术相机模式（漫游/轨道），按契约不进 HouseState。 */
   get navigationMode(): 'orbit' | 'walk' {
     return this.viewer?.getMetrics().navigationMode ?? 'orbit';
@@ -166,6 +178,18 @@ export class HouseScene {
       return null;
     } catch (error) {
       return `舒适模块未挂载：${describeError(error)}`;
+    }
+  }
+
+  private registerSafety(viewer: HouseViewer): string | null {
+    try {
+      const safety = new SafetyModule();
+      viewer.registerModule(safety);
+      this.safetyModule = safety;
+      return null;
+    } catch (error) {
+      this.safetyModule = null;
+      return `安全模块未挂载：${describeError(error)}`;
     }
   }
 
