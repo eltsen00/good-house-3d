@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useEChart, type HouseChartOption } from '@/charts/useEChart';
-import { sampleTemperatureColor } from '@/store/colorPhysics';
 import { useHouseStore } from '@/store/useHouseStore';
 
 const store = useHouseStore();
@@ -18,9 +17,9 @@ useEChart(
         animationDurationUpdate: 160,
         tooltip: {
           confine: true,
-          backgroundColor: 'rgba(9, 19, 34, 0.92)',
-          borderColor: 'rgba(34, 197, 94, 0.45)',
-          textStyle: { color: '#eaf3ff', fontSize: 10 },
+          backgroundColor: 'rgba(255, 253, 249, 0.96)',
+          borderColor: 'rgba(110, 173, 88, 0.4)',
+          textStyle: { color: '#2e241d', fontSize: 10 },
         },
         series: [
           {
@@ -35,40 +34,38 @@ useEChart(
             progress: {
               show: true,
               width: 7,
-              itemStyle: { color: '#22c55e' },
+              itemStyle: { color: '#6ead58' },
             },
             axisLine: {
               lineStyle: {
                 width: 7,
-                color: [[1, 'rgba(148, 163, 184, 0.2)']],
+                color: [[1, 'rgba(124, 98, 76, 0.16)']],
               },
             },
             pointer: {
               show: true,
               length: '52%',
               width: 3,
-              itemStyle: { color: '#86efac' },
+              itemStyle: { color: '#3b2e25' },
             },
             axisTick: { show: false },
             splitLine: {
               length: 6,
               distance: -7,
-              lineStyle: { color: 'rgba(148, 163, 184, 0.35)', width: 1 },
+              lineStyle: { color: 'rgba(124, 98, 76, 0.28)', width: 1 },
             },
-            axisLabel: {
-              show: false,
-            },
+            axisLabel: { show: false },
             title: {
               offsetCenter: [0, '68%'],
               fontSize: 10,
-              color: '#93acc7',
+              color: '#6d5e52',
             },
             detail: {
               valueAnimation: true,
               formatter: '{value} kW',
               fontSize: 13,
               fontWeight: 700,
-              color: '#eaf3ff',
+              color: '#2e241d',
               offsetCenter: [0, '34%'],
             },
             data: [{ value: store.green.solarPowerKw, name: '光伏实时功率' }],
@@ -77,16 +74,14 @@ useEChart(
       };
     }
 
-    const tempColor = sampleTemperatureColor(store.comfort.indoorTemp).hex;
-
     return {
       animationDuration: 260,
       animationDurationUpdate: 160,
       tooltip: {
         confine: true,
-        backgroundColor: 'rgba(9, 19, 34, 0.92)',
-        borderColor: 'rgba(56, 189, 248, 0.45)',
-        textStyle: { color: '#eaf3ff', fontSize: 10 },
+        backgroundColor: 'rgba(255, 253, 249, 0.96)',
+        borderColor: 'rgba(184, 83, 47, 0.35)',
+        textStyle: { color: '#2e241d', fontSize: 10 },
       },
       series: [
         {
@@ -102,9 +97,9 @@ useEChart(
             lineStyle: {
               width: 7,
               color: [
-                [0.308, '#38bdf8'],
-                [0.462, '#22c55e'],
-                [1, '#f59e0b'],
+                [0.308, '#2a8cb8'],
+                [0.462, '#6ead58'],
+                [1, '#b8532f'],
               ],
             },
           },
@@ -112,28 +107,26 @@ useEChart(
             show: true,
             length: '52%',
             width: 3,
-            itemStyle: { color: tempColor },
+            itemStyle: { color: '#3b2e25' },
           },
           axisTick: { show: false },
           splitLine: {
             length: 6,
             distance: -7,
-            lineStyle: { color: 'rgba(148, 163, 184, 0.35)', width: 1 },
+            lineStyle: { color: 'rgba(124, 98, 76, 0.28)', width: 1 },
           },
-          axisLabel: {
-            show: false,
-          },
+          axisLabel: { show: false },
           title: {
             offsetCenter: [0, '68%'],
             fontSize: 10,
-            color: '#93acc7',
+            color: '#6d5e52',
           },
           detail: {
             valueAnimation: true,
             formatter: '{value} °C',
             fontSize: 13,
             fontWeight: 700,
-            color: tempColor,
+            color: '#b8532f',
             offsetCenter: [0, '34%'],
           },
           data: [{ value: store.comfort.indoorTemp, name: '室内实时温度' }],
@@ -159,7 +152,7 @@ useEChart(
       </div>
       <div class="gauge-sub-cell">
         <span class="gauge-sub-label">节水</span>
-        <strong class="gauge-sub-val">{{ store.green.waterSavedLiters }} L</strong>
+        <strong class="gauge-sub-val">{{ store.green.waterSavedLiters.toFixed(1) }} L</strong>
       </div>
     </div>
     <div v-else class="gauge-sub-grid">
@@ -183,28 +176,28 @@ useEChart(
 .gauge-wrap {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
 }
 
 .gauge-chart-box {
   width: 100%;
-  height: 98px;
+  height: 94px;
 }
 
 .gauge-sub-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 4px;
+  gap: 5px;
 }
 
 .gauge-sub-cell {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 3px 4px;
-  border-radius: 5px;
-  background: rgba(6, 15, 29, 0.55);
-  border: 1px solid rgba(148, 163, 184, 0.14);
+  padding: 4px 4px;
+  border-radius: 8px;
+  background: rgba(255, 253, 249, 0.85);
+  border: 1px solid rgba(124, 98, 76, 0.12);
   font-variant-numeric: tabular-nums;
   line-height: 1.25;
 }
@@ -216,7 +209,7 @@ useEChart(
 
 .gauge-sub-val {
   font-size: 10px;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--hud-text);
   white-space: nowrap;
 }

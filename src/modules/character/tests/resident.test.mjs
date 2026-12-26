@@ -15,11 +15,11 @@ after(() => server.close());
 const { ResidentCharacter } = await server.ssrLoadModule('/src/modules/character/ResidentCharacter.ts');
 const { useHouseStore } = await server.ssrLoadModule('/src/store/useHouseStore.ts');
 
-function fixture(t) {
+function fixture(t, extra = []) {
   const store = useHouseStore(createPinia());
   const root = new Group();
   root.name = 'Character_Resident';
-  const animations = ['Idle', 'Walk', 'Wave', 'Fall'].map(name => new AnimationClip(name, 1, []));
+  const animations = ['Idle', 'Walk', 'Wave', 'Fall', ...extra].map(name => new AnimationClip(name, 1, []));
   const resident = new ResidentCharacter({ root, animations, dispose() {} });
   resident.init(new Scene(), new Group());
   t.after(() => resident.dispose());
@@ -36,6 +36,42 @@ test('each home greeting finishes in Idle and can be replayed without a reset', 
     tick(0.75);
     assert.equal(store.character.currentAction, 'Idle');
     assert.equal(resident.playingAction.getClip().name, 'Idle');
+  }
+});
+
+test('manual navigation borrows one resident, then restores the resident before a fall', t => {
+  const { store, resident, tick } = fixture(t);
+  const model=resident.model, start=model.position.clone();
+  const pose={feet:start.clone().set(-4,.055,-3),heading:1,speed:1.36,visible:false};
+  resident.drive(pose);
+  tick(.1);
+  assert.equal(resident.playingAction.getClip().name,'Walk');
+  assert.ok(model.position.equals(pose.feet));
+  assert.equal(model.userData.pickable,false);
+  assert.equal(model.visible,false);
+  assert.equal(store.character.currentAction,'Idle');
+  store.triggerFallDetection();
+  tick(.1);
+  assert.equal(resident.playingAction.getClip().name,'Fall');
+  assert.ok(model.position.equals(start));
+  assert.equal(model.userData.pickable,undefined);
+  assert.equal(model.visible,true);
+});
+
+test('navigation follows the jump phase, resumes running and supports legacy residents', t => {
+  for (const extra of [[], ['Run', 'Jump']]) {
+    const { resident, tick } = fixture(t, extra);
+    const pose = { feet: resident.model.position.clone(), heading: 0, speed: 2.68, visible: true };
+    const step = (input, expected) => {
+      resident.drive(input);
+      tick(.1);
+      assert.equal(resident.playingAction.getClip().name, expected);
+    };
+    step(pose, extra.length ? 'Run' : 'Walk');
+    step({ ...pose, jumpPhase: .52 }, extra.length ? 'Jump' : 'Walk');
+    if (extra.length) assert.equal(resident.playingAction.time, .52);
+    step(pose, extra.length ? 'Run' : 'Walk');
+    step({ ...pose, speed: 0 }, 'Idle');
   }
 });
 

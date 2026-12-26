@@ -37,6 +37,13 @@ export interface HouseState {
   green: {
     solarEnabled: boolean;
     rainwaterRecycleActive: boolean;
+    raining: boolean;
+    fastIrrigation: boolean;
+    tankLitres: number;
+    tankCapacity: number;
+    irrigationRate: number;
+    collectionRate: number;
+    overflowRate: number;
     energySavingMode: boolean;
     solarPowerKw: number;         // 实时光伏功率 kW
     gridPowerUsageKw: number;     // 实时电网消耗 kW
@@ -46,6 +53,8 @@ export interface HouseState {
 
   smart: {
     sceneMode: SmartSceneMode;
+    period?: import('../store/lightingPolicy').Period;
+    livingManual?: boolean;
     livingLightOn: boolean;
     lightColorTemp: number;       // 2700K ~ 6500K
     curtainOpenRatio: number;     // 0 ~ 1

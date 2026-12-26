@@ -1,12 +1,17 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import MealCall from './ui/MealCall.vue';
+import { nextTick, provide, computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useHouseStore } from '@/store/useHouseStore';
 import AlertLocationPopup from '@/ui/AlertLocationPopup.vue';
 import BottomCameraBar from '@/ui/BottomCameraBar.vue';
-import HouseMinimapCanvas from '@/ui/HouseMinimapCanvas.vue';
+import { useVillaDevices } from '@/modules/interaction/VillaDevices';
+import VillaMap from '@/modules/interaction/VillaMap.vue';
 import LeftControlDock from '@/ui/LeftControlDock.vue';
 import RightDataDock from '@/ui/RightDataDock.vue';
 import SelectedObjectCard from '@/ui/SelectedObjectCard.vue';
+import ThemeLayer from './ui/ThemeLayer.vue';
+import HudWarmup from '@/ui/HudWarmup.vue';
+import SunClock from '@/ui/SunClock.vue';
 import TopStatusBar from '@/ui/TopStatusBar.vue';
 import '@/ui/styles/hud.css';
 
@@ -21,7 +26,21 @@ const EnergyTrendChart = defineAsyncComponent(
 );
 
 const store = useHouseStore();
+const devices=useVillaDevices();
+const focusMode = ref(false);
 const leftCollapsed = ref<boolean>(false);
+provide('leftVisible',computed(()=>!focusMode.value&&!leftCollapsed.value));
+const mapMetric=ref('temp');
+provide('mapMetric',mapMetric);
+store.$onAction(({name})=>{if(name==='resetAll')mapMetric.value='temp';});
+const daylightRequest=ref(0);
+provide('daylightRequest',daylightRequest);
+async function openDaylight(){
+  leftCollapsed.value=false;
+  store.setActiveTab('comfort');
+  await nextTick();
+  daylightRequest.value++;
+}
 const rightCollapsed = ref<boolean>(false);
 const canvasHostRef = ref<HTMLElement | null>(null);
 const hasMountedCanvas = ref<boolean>(false);
@@ -60,6 +79,7 @@ const showStandbyPlaceholder = computed<boolean>(
 watch(
   () => store.activeTab,
   () => {
+    focusMode.value = false;
     leftCollapsed.value = false;
   },
 );
@@ -67,11 +87,26 @@ watch(
 function handleOverlayClick(event: MouseEvent): void {
   const target = event.target as HTMLElement | null;
   const button = target?.closest('button');
-  if (button instanceof HTMLButtonElement) {
+  if (event.detail > 0 && button instanceof HTMLButtonElement) {
     button.blur();
+    // A pointer click on a light must not strand the walker with focus on
+    // document.body. Leave keyboard users, dialogs and form editing alone.
+    void nextTick(resumeWalk);
   }
 }
 
+function resumeWalk(){
+  if(!devices.walking || document.querySelector('dialog[open], .atlas') || document.activeElement!==document.body)return;
+  canvasHostRef.value?.querySelector('canvas')?.focus({preventScroll:true});
+}
+function releaseSlider(event:PointerEvent){
+  const input=event.target;
+  if(devices.walking && ((input instanceof HTMLInputElement && input.type==='range') ||
+      (input instanceof SVGSVGElement && input.matches('.dial[role="slider"]')))){
+    input.blur();
+    resumeWalk();
+  }
+}
 function toggleLeft(): void {
   leftCollapsed.value = !leftCollapsed.value;
 }
@@ -83,6 +118,8 @@ function toggleRight(): void {
 
 <template>
   <div class="app-shell">
+    <HudWarmup/>
+    <MealCall/>
     <!-- Fullscreen 3D Canvas host reserved for Member A's Three.js WebGLRenderer -->
     <div
       id="good-house-canvas-container"
@@ -108,24 +145,21 @@ function toggleRight(): void {
     </div>
 
     <!-- Floating Digital Twin HUD Overlay (pointer-events: none; interactive cards opt in) -->
-    <div class="hud-overlay" @click="handleOverlayClick">
-      <TopStatusBar
-        :left-collapsed="leftCollapsed"
-        :right-collapsed="rightCollapsed"
-        @toggle-left="toggleLeft"
-        @toggle-right="toggleRight"
-      />
+    <div class="hud-overlay" @click="handleOverlayClick" @pointerup="releaseSlider">
+      <ThemeLayer v-if="!focusMode"/>
+      <TopStatusBar :focus-mode="focusMode" @focus="focusMode=!focusMode" @tab="focusMode=false;leftCollapsed=false"/>
+      <SunClock/>
 
       <AlertLocationPopup />
 
-      <LeftControlDock
+      <LeftControlDock v-show="!focusMode"
         :collapsed="leftCollapsed"
         @toggle="toggleLeft"
       />
 
-      <HouseMinimapCanvas />
+      <div v-show="!focusMode"><VillaMap @environment="openDaylight"/></div>
 
-      <RightDataDock
+      <RightDataDock v-show="!focusMode"
         :collapsed="rightCollapsed"
         @toggle="toggleRight"
       >

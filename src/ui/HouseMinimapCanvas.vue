@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import VillaMap from '../modules/interaction/VillaMap.vue';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { getLutTable } from '@/store/colorPhysics';
 import { useHouseStore } from '@/store/useHouseStore';
@@ -23,6 +24,7 @@ interface WindParticle {
 const store = useHouseStore();
 const canvasRef = ref<HTMLCanvasElement | null>(null);
 const mode = ref<MinimapMode>('temperature');
+const legacy = ref(false);
 const collapsed = ref<boolean>(false);
 
 const CSS_WIDTH = 246;
@@ -52,7 +54,7 @@ let animRafId: number | null = null;
 let lastFrameTime = 0;
 
 const needsAnimation = computed<boolean>(
-  () => !collapsed.value && (store.comfort.windowOpen || store.safety.fireAlarmActive),
+  () => legacy.value && !collapsed.value && (store.comfort.windowOpen || store.safety.fireAlarmActive),
 );
 
 function worldToCanvas(worldX: number, worldZ: number): readonly [number, number] {
@@ -87,7 +89,7 @@ function ensureOffscreen(): CanvasRenderingContext2D | null {
 
 function renderMinimap(nowMs = 0): void {
   const canvas = canvasRef.value;
-  if (!canvas || collapsed.value) {
+  if (!legacy.value || !canvas || collapsed.value) {
     return;
   }
   const ctx = canvas.getContext('2d');
@@ -375,6 +377,7 @@ onMounted(() => {
 
 watch(
   [
+    legacy,
     () => mode.value,
     () => collapsed.value,
     () => store.activePresetCamera,
@@ -395,6 +398,7 @@ watch(
       renderMinimap(performance.now());
     }
   },
+  { flush: 'post' },
 );
 
 onBeforeUnmount(() => {
@@ -403,8 +407,9 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
+  <VillaMap v-if="!legacy" @environment="legacy=true; mode='daylight'; collapsed=false" />
   <button
-    v-if="collapsed"
+    v-else-if="collapsed"
     type="button"
     class="hud-minimap-collapsed hud-surface hud-interactive"
     @click="collapsed = false"
@@ -418,7 +423,7 @@ onBeforeUnmount(() => {
     aria-label="正交投影科学可视化小地图"
   >
     <div class="minimap-head">
-      <span class="minimap-title">2D 标量场平面图</span>
+      <span class="minimap-title">环境示意</span>
       <div class="minimap-controls">
         <button
           type="button"
@@ -439,10 +444,9 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="minimap-chip"
-          :class="{ 'is-active': mode === 'plan' }"
-          @click="mode = 'plan'"
+          @click="legacy = false"
         >
-          平面
+          返回地图
         </button>
         <button
           type="button"

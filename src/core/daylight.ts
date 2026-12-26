@@ -32,12 +32,12 @@ export interface DaylightState {
 
 const NIGHT_SKY = '#0a1624';
 const DAY_SKY = '#9dc4e3';
-const NIGHT_HEMISPHERE_SKY = '#243447';
-const DAY_HEMISPHERE_SKY = '#cbe6ff';
-const NIGHT_HEMISPHERE_GROUND = '#0d1016';
-const DAY_HEMISPHERE_GROUND = '#6f7566';
+const NIGHT_HEMISPHERE_SKY = '#839ac1';
+const DAY_HEMISPHERE_SKY = '#c2dfff';
+const NIGHT_HEMISPHERE_GROUND = '#646276';
+const DAY_HEMISPHERE_GROUND = '#958773';
 
-const NIGHT_EXPOSURE = 1.12;
+const NIGHT_EXPOSURE = 1.24;
 const DAY_EXPOSURE = 1;
 
 function clamp(value: number, min: number, max: number): number {
@@ -75,7 +75,8 @@ export function computeDaylight(sunHour: number): DaylightState {
   const sunSin = Math.max(0, Math.min(1, geometry.direction.y));
   const isNight = altitude <= 0;
 
-  const skyT = smoothstep(-6, 24, altitude);
+  const skyT = smoothstep(-9, 23, altitude);
+  const twilight = 1 - smoothstep(0, 19, Math.abs(altitude-2));
   const warmth = smoothstep(0, 45, altitude);
   const kelvin = 2400 + 4100 * warmth;
 
@@ -84,9 +85,9 @@ export function computeDaylight(sunHour: number): DaylightState {
     altitudeDeg: altitude,
     direction: geometry.direction,
     sunColor: kelvinToSrgb(kelvin).hex,
-    sunIntensity: isNight ? 0 : 0.18 + 3 * Math.pow(sunSin, 0.55),
-    ambientIntensity: 0.22 + 1.55 * smoothstep(-4, 30, altitude),
-    hemisphereSky: mixHex(NIGHT_HEMISPHERE_SKY, DAY_HEMISPHERE_SKY, skyT),
+    sunIntensity: isNight ? 0 : 0.18 + 3.42 * Math.pow(sunSin, 0.55),
+    ambientIntensity: 0.72 + 0.84 * smoothstep(-7, 26, altitude),
+    hemisphereSky: mixHex(mixHex(NIGHT_HEMISPHERE_SKY, DAY_HEMISPHERE_SKY, skyT), '#ffd1b0', twilight * .58),
     hemisphereGround: mixHex(NIGHT_HEMISPHERE_GROUND, DAY_HEMISPHERE_GROUND, skyT),
     background: mixHex(NIGHT_SKY, DAY_SKY, skyT),
     exposure: NIGHT_EXPOSURE - (NIGHT_EXPOSURE - DAY_EXPOSURE) * skyT,

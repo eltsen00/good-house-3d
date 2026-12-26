@@ -1,7 +1,8 @@
-import { Box3, Matrix4, Mesh, Ray, Triangle, Vector3 } from 'three';
+import { Box3, BoxGeometry, Matrix4, Mesh, Ray, Triangle, Vector3 } from 'three';
 import type { Object3D } from 'three';
 import { Octree } from 'three/addons/math/Octree.js';
 import { Capsule } from 'three/addons/math/Capsule.js';
+import type { DoorBarrier } from './DoorBarrier';
 
 export interface WalkDimensions {
   radius: number;
@@ -13,10 +14,11 @@ const EPS = 1e-6;
 
 /** Static world snapshot. Owns CPU triangle data only, never the source model/GPU resources.
  * Octree broad phase + allocation-free, two-sided capsule/triangle narrow phase.
- * Rebuild with setModel after moving doors or any other collider geometry.
+ * Animated door leaves are resolved separately from the immutable octree.
  */
 export class WalkCollisionWorld {
   readonly bounds = new Box3();
+  doors: readonly DoorBarrier[] = [];
   private octree = new Octree();
   private readonly triangles: Triangle[] = [];
   private readonly candidates: Triangle[] = [];
@@ -82,7 +84,34 @@ export class WalkCollisionWorld {
     if (!this.empty) this.octree.build();
   }
 
+  /** Swap static obstacles after furniture streaming. Only wholly enclosed
+   * faces belong to the old proxy. Floors extending beyond it stay intact. */
+  replaceObstacles(changes: readonly { original: Box3; replacement?: Box3 }[]): void {
+    if (!changes.length || this.empty) return;
+    const retained = this.triangles.filter(({ a, b, c }) => !changes.some(({ original }) =>
+      original.containsPoint(a) && original.containsPoint(b) && original.containsPoint(c)));
+    for (const { replacement } of changes) {
+      if (!replacement) continue;
+      const size = replacement.getSize(new Vector3());
+      const center = replacement.getCenter(new Vector3());
+      const box = new BoxGeometry(size.x, size.y, size.z).translate(center.x, center.y, center.z);
+      const vertices = box.getAttribute('position');
+      const index = box.getIndex()!;
+      const point = (i: number) => new Vector3().fromBufferAttribute(vertices, index.getX(i));
+      for (let i = 0; i < index.count; i += 3) retained.push(new Triangle(point(i), point(i+1), point(i+2)));
+      box.dispose();
+    }
+    this.clear();
+    for (const triangle of retained) {
+      this.triangles.push(triangle);
+      this.octree.addTriangle(triangle);
+      this.bounds.expandByPoint(triangle.a).expandByPoint(triangle.b).expandByPoint(triangle.c);
+    }
+    this.octree.build();
+  }
+
   clear(): void {
+    this.doors = [];
     this.octree = new Octree();
     this.triangles.length = 0;
     this.candidates.length = 0;
@@ -108,6 +137,7 @@ export class WalkCollisionWorld {
 
   /** Positive penetration only; tangent contact is valid standing clearance. */
   overlaps(capsule: Capsule, tolerance = 1e-4): boolean {
+    for (const door of this.doors) if (door.contact(capsule, undefined, -tolerance)) return true;
     this.candidates.length = 0;
     this.octree.getCapsuleTriangles(capsule, this.candidates);
     const radiusSq = Math.max(0, capsule.radius - tolerance) ** 2;
@@ -144,6 +174,7 @@ export class WalkCollisionWorld {
         capsule.translate(this.offset);
         moved = true;
       }
+      for (const door of this.doors) if (door.contact(capsule, velocity)) moved = true;
       if (!moved) break;
     }
     return grounded;

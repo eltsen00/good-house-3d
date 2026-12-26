@@ -19,6 +19,7 @@ export const DEFAULT_CAMERA_PRESETS: Readonly<Record<PresetCameraId, CameraPose>
 };
 
 export type CameraPresets = Readonly<Record<PresetCameraId, CameraPose>>;
+const normalPolarLimit = Math.PI / 2 - .025;
 
 function validPose(pose: CameraPose): boolean {
   return !!pose && [pose.position, pose.target].every((tuple) => Array.isArray(tuple) && tuple.length === 3 && tuple.every(Number.isFinite));
@@ -45,7 +46,7 @@ export class CameraRig {
     this.controls.dampingFactor = 0.08;
     this.controls.minDistance = 0.5;
     this.controls.maxDistance = 80;
-    this.controls.maxPolarAngle = Math.PI / 2 - 0.025;
+    this.controls.maxPolarAngle = normalPolarLimit;
     this.controls.addEventListener('start', this.cancelTransition);
     this.goTo('overview', 0);
   }
@@ -69,7 +70,7 @@ export class CameraRig {
     return { position: [this.camera.position.x, this.camera.position.y, this.camera.position.z], target: [this.controls.target.x, this.controls.target.y, this.controls.target.z] };
   }
 
-  focus(object: Object3D, durationSeconds = 0.6): boolean {
+  focus(object: Object3D, durationSeconds = 0.6, visiblePoint?: Vector3): boolean {
     if (this.disposed) return false;
     this.bounds.setFromObject(object);
     if (this.bounds.isEmpty()) return false;
@@ -78,6 +79,27 @@ export class CameraRig {
     const vertical = MathUtils.degToRad(this.camera.getEffectiveFOV() * 0.5);
     const horizontal = Math.atan(Math.tan(vertical) * this.camera.aspect);
     const radius = this.focusSize.length() * 0.5;
+    if (visiblePoint) {
+      // A merged mesh can span several rooms. Only the segment from the
+      // current eye to the picked surface is known to have a clear view.
+      const eye = this.camera.position;
+      const range = eye.distanceTo(visiblePoint);
+      if (!Number.isFinite(range) || range <= this.controls.minDistance) return false;
+      const overhead = visiblePoint.y > eye.y;
+      const standOff = Math.min(range, Math.max(this.controls.minDistance * 1.5, radius * (overhead ? 2.25 : 1.65),
+        this.camera.near * 3, range * .38));
+      this.focusOffset.lerpVectors(visiblePoint, eye, standOff / range);
+      this.focusCenter.copy(visiblePoint);
+      // Allow a temporary upward tilt to a visible fixture. Do not lift the
+      // camera off the unobstructed segment to compensate for orbit limits.
+      if (overhead) this.controls.maxPolarAngle = Math.PI - .025;
+      const horizontalRange = Math.hypot(eye.x - visiblePoint.x, eye.z - visiblePoint.z) * standOff / range;
+      this.focusCenter.y = Math.min(visiblePoint.y,
+        this.focusOffset.y - horizontalRange / Math.tan(this.controls.maxPolarAngle));
+      if (this.focusCenter.distanceTo(this.focusOffset) < this.controls.minDistance) return false;
+      this.goToPose({ position: this.focusOffset.toArray(), target: this.focusCenter.toArray() }, durationSeconds, true);
+      return true;
+    }
     const required = radius / Math.sin(Math.min(vertical, horizontal)) * 1.2;
     const distance = Math.max(required, this.controls.minDistance * 2, radius + this.camera.near * 1.05);
     if (!Number.isFinite(distance) || distance > this.controls.maxDistance || distance + radius >= this.camera.far) {
@@ -94,7 +116,7 @@ export class CameraRig {
     this.transition.cancel();
   }
 
-  goToPose(pose: CameraPose, durationSeconds = 0.7): void {
+  goToPose(pose: CameraPose, durationSeconds = 0.7, straight = false): void {
     if (this.disposed) return;
     if (!validPose(pose)) throw new Error('相机位置必须为有限数值。');
     if (!Number.isFinite(durationSeconds) || durationSeconds < 0) {
@@ -102,7 +124,7 @@ export class CameraRig {
     }
     // Capture the rendered pose BEFORE draining damping: rapid interruption must not jump.
     // duration=0 initializes directly, including the constructor's coincident camera/target.
-    this.transition.begin(this.camera.position, this.controls.target, pose, durationSeconds, this.controls);
+    this.transition.begin(this.camera.position, this.controls.target, pose, durationSeconds, this.controls, straight);
     this.savedPosition.copy(this.camera.position);
     this.savedTarget.copy(this.controls.target);
     const damping = this.controls.enableDamping;
@@ -118,6 +140,10 @@ export class CameraRig {
     if (this.disposed) return;
     this.transition.update(deltaSeconds, this.camera.position, this.controls.target);
     this.controls.update();
+    if (!this.transition.isTransitioning && this.controls.maxPolarAngle > normalPolarLimit &&
+        this.controls.getPolarAngle() <= normalPolarLimit + 1e-6) {
+      this.controls.maxPolarAngle = normalPolarLimit;
+    }
   }
 
   setEnabled(enabled: boolean): void {

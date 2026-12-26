@@ -35,7 +35,9 @@ export const SCENE_MODES: ReadonlyArray<{
   { id: 'emergency', label: '应急模式' },
 ];
 
-export const CHARACTER_ACTION_LABELS: Record<CharacterAction, string> = {
+export const CHARACTER_ACTION_LABELS: Record<CharacterAction | 'Run' | 'Jump', string> = {
+  Run: '跑步 (Run)',
+  Jump: '跳跃 (Jump)',
   Idle: '站立待机 (Idle)',
   Walk: '室内巡游 (Walk)',
   Wave: '挥手致意 (Wave)',

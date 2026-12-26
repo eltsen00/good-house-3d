@@ -23,8 +23,11 @@ if (!shouldSkipBuild) {
   const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
   const result = spawnSync(npmCmd, ['run', 'build'], {
     cwd: repoRoot,
+    // npm.cmd needs a command interpreter on current Windows Node releases.
+    shell: process.platform === 'win32',
     stdio: 'inherit',
   });
+  if (result.error) throw result.error;
   if (result.status !== 0) {
     process.exit(result.status ?? 1);
   }

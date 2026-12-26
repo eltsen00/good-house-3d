@@ -31,10 +31,12 @@ export class OrbitTransition {
   private elapsed = 0;
   private duration = 0;
   private active = false;
+  private straight = false;
 
   get isTransitioning(): boolean { return this.active; }
 
-  begin(position: Vector3, target: Vector3, pose: Pose, duration: number, limits: OrbitLimits): void {
+  begin(position: Vector3, target: Vector3, pose: Pose, duration: number, limits: OrbitLimits, straight = false): void {
+    this.straight = straight;
     this.fromPosition.copy(position);
     this.fromTarget.copy(target);
     this.toPosition.fromArray(pose.position);
@@ -94,6 +96,9 @@ export class OrbitTransition {
       position.copy(this.toPosition);
       target.copy(this.toTarget);
       this.active = false;
+    } else if (this.straight) {
+      target.lerpVectors(this.fromTarget, this.toTarget, eased);
+      position.lerpVectors(this.fromPosition, this.toPosition, eased);
     } else {
       target.lerpVectors(this.fromTarget, this.toTarget, eased);
       this.setOrbitPosition(position, target,

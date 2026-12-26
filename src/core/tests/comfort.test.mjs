@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
-import { Object3D, Scene, Vector3 } from 'three';
+import { BoxGeometry, Mesh, MeshStandardMaterial, Object3D, Scene, Vector3 } from 'three';
 
 // Same in-memory TS loader as the other core suites: no HTTP server, no DOM.
 const root = fileURLToPath(new URL('../../../', import.meta.url));
@@ -15,6 +15,62 @@ after(async () => { await server.close(); });
 const { computeDaylight, mixHex } = await server.ssrLoadModule('/src/core/daylight.ts');
 const { ComfortModule } = await server.ssrLoadModule('/src/modules/comfort/ComfortModule.ts');
 const { AirflowField } = await server.ssrLoadModule('/src/modules/comfort/AirflowField.ts');
+const { SlidingWindow } = await server.ssrLoadModule('/src/modules/comfort/SlidingWindow.ts');
+
+test('villa window uses the four frame bays, reverses in place and restores shared assets', () => {
+  const root = new Object3D();
+  const frame = new Object3D();
+  frame.name = 'Window_LivingRoom_Frame';
+  const pane = new Mesh(new BoxGeometry(5.18,2.92,.07), new MeshStandardMaterial());
+  pane.name = 'Window_LivingRoom_Glass';
+  pane.position.set(4.65,1.62,5.92);
+  root.add(frame,pane);
+  let disposed = 0;
+  pane.geometry.addEventListener('dispose', () => disposed++);
+  const rig = SlidingWindow.mount(root);
+  const group = root.getObjectByName('Window_LivingRoom_Sliding');
+  assert.equal(pane.visible,false);
+  assert.deepEqual(group.position.toArray(),pane.position.toArray());
+  assert.equal(group.children.length,4);
+  const [left,fixed,right] = group.children;
+  const x = left.position.x;
+  const edge = fixed.position.x;
+  assert.equal(rig.update(.4,true,false),.5);
+  assert.ok(left.position.x < x && left.position.x > edge);
+  assert.equal(left.position.x,-right.position.x);
+  assert.ok(rig.update(.1,false,false)<.5);
+  assert.equal(rig.update(1,true,true),1);
+  assert.equal(fixed.position.x,edge);
+  assert.ok(group.children.every(leaf => leaf.children[1].visible));
+  rig.reset();
+  assert.equal(left.position.x,x);
+  assert.ok(group.children.every(leaf => !leaf.children[1].visible));
+  rig.dispose();
+  assert.equal(pane.visible,true);
+  assert.equal(group.parent,null);
+  assert.equal(disposed,0);
+  pane.geometry.dispose();
+  pane.material.dispose();
+});
+
+test('airflow follows the opening, fades and leaves no extra objects on teardown', () => {
+  const root = new Object3D();
+  const anchor = new Object3D();
+  anchor.name = 'Window_LivingRoom_Glass';
+  root.add(anchor);
+  const field = new AirflowField();
+  field.init(new Scene(),root);
+  const lines = root.getObjectByName('Comfort_Streamlines');
+  assert.equal(lines.visible,false);
+  field.setTarget(1);
+  field.update(.1);
+  assert.equal(lines.visible,true);
+  field.setTarget(0);
+  for (let i=0; i<90; i++) field.update(1/60);
+  assert.equal(lines.visible,false);
+  field.dispose();
+  assert.deepEqual(root.children,[anchor]);
+});
 
 const stateOf = (sunHour, windowOpen) => ({ comfort: { sunHour, windowOpen } });
 const length = (direction) => Math.hypot(direction.x, direction.y, direction.z);
