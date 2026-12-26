@@ -125,27 +125,27 @@ onUnmounted(() => window.removeEventListener('keydown', escape));
    the default for older assets and imported objects. */
 #app:has(.villa-inspector) .hud-selected-card { display:none }
 .villa-inspector {
-  position:fixed; left:50%; transform:translateX(-50%); bottom:70px; z-index:11;
+  position:fixed; left:50%; transform:translateX(-50%); bottom:76px; z-index:11;
   width:min(336px,calc(100vw - 32px)); display:grid; gap:10px; padding:13px 15px;
-  background:rgba(10,25,42,.94); border-color:rgba(110,206,255,.38); color:#eff9ff;
+  background:var(--hud-bg-elevated); border-color:var(--hud-border); color:var(--hud-text);
   font-size:13px; line-height:1.4;
 }
 .villa-inspector .vi-header,.vi-row,.vi-row label { display:flex;align-items:center;gap:10px }
-.vi-mark { display:grid;place-items:center;color:#82dcff;background:#123852;width:36px;height:36px;border-radius:10px }
+.vi-mark { display:grid;place-items:center;color:var(--accent-terracotta);background:var(--accent-peach-bg);width:36px;height:36px;border-radius:11px }
 .vi-title { display:grid; flex:1; gap:1px }
-.vi-title small { font-size:11px; color:#aac2d7 }
-.vi-title strong { font-size:15px;font-weight:600 }
-.vi-link,.vi-close { border:0; background:none; padding:4px; color:#80d7ff; cursor:pointer; font-size:12px }
-.vi-close { font-size:21px; color:#c9d9e7; line-height:1 }
-.vi-link:hover,.vi-close:hover { color:white; background:#1e435b; border-radius:5px }
-.vi-status { color:#d6e8f4; font-variant-numeric:tabular-nums; font-size:12px }
-.vi-row label,.vi-row button,.vi-row input { flex:1; min-width:0; accent-color:#62cef8 }
+.vi-title small { font-size:11px; color:var(--hud-text-dim) }
+.vi-title strong { font-size:15px;font-weight:700;color:var(--hud-text) }
+.vi-link,.vi-close { border:0; background:none; padding:4px 6px; color:var(--accent-terracotta); cursor:pointer; font-size:12px; font-weight:600; border-radius:8px }
+.vi-close { font-size:20px; color:var(--hud-text-muted); line-height:1 }
+.vi-link:hover,.vi-close:hover { color:var(--accent-peach-text); background:var(--accent-peach-bg) }
+.vi-status { color:var(--hud-text-muted); font-variant-numeric:tabular-nums; font-size:12px }
+.vi-row label,.vi-row button,.vi-row input { flex:1; min-width:0; accent-color:var(--accent-terracotta) }
 .vi-row .hud-btn, .villa-inspector .hud-btn { font-size:12px; min-height:32px }
-.vi-row label { flex:2; color:#c1d8e9; font-size:12px }
+.vi-row label { flex:2; color:var(--hud-text-muted); font-size:12px }
 .vi-row input { width:100%; cursor:pointer }
 .villa-hint,.villa-marker { position:absolute; left:0; top:0; pointer-events:none; z-index:1 }
-.villa-hint { padding:6px 10px; font-size:12px; border:1px solid #94ddff75; background:#091e30eb;
-  color:#f4fbff; border-radius:7px; white-space:nowrap; box-shadow:0 3px 12px #00122640 }
+.villa-hint { padding:6px 11px; font-size:12px; font-weight:600; border:1px solid var(--hud-border); background:var(--hud-bg-elevated);
+  color:var(--hud-text); border-radius:999px; white-space:nowrap; box-shadow:0 6px 18px rgba(42,30,20,.18) }
 .villa-marker { --stroke:linear-gradient(currentColor,currentColor); color:#80e7ff;
   background:var(--stroke) left top, var(--stroke) left top, var(--stroke) right top, var(--stroke) right top,
     var(--stroke) left bottom, var(--stroke) left bottom, var(--stroke) right bottom, var(--stroke) right bottom;

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { useVillaDevices } from '@/modules/interaction/VillaDevices';
 import { useHouseStore } from '@/store/useHouseStore';
 import {
   CHARACTER_ACTION_LABELS,
@@ -8,10 +9,52 @@ import {
   getScoreBadgeClass,
 } from '@/ui/labels';
 
-import { useVillaDevices } from '@/modules/interaction/VillaDevices';
-
 const devices = useVillaDevices();
 const store = useHouseStore();
+const extinguishing = ref<boolean>(false);
+let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearFallback(): void {
+  if (fallbackTimer !== null) {
+    clearTimeout(fallbackTimer);
+    fallbackTimer = null;
+  }
+}
+
+watch(
+  () => store.safety.fireAlarmActive,
+  (active) => {
+    if (!active) {
+      extinguishing.value = false;
+      clearFallback();
+    }
+  },
+);
+
+onBeforeUnmount(clearFallback);
+
+function handleSprinklerExtinguish(): void {
+  if (!store.safety.fireAlarmActive || extinguishing.value) {
+    return;
+  }
+  extinguishing.value = true;
+  window.dispatchEvent(new CustomEvent('good-house:extinguish-fire'));
+  clearFallback();
+  // Fallback guard in case 3D scene has not mounted yet
+  fallbackTimer = setTimeout(() => {
+    fallbackTimer = null;
+    if (store.safety.fireAlarmActive) {
+      store.clearFireAlarm();
+    }
+    extinguishing.value = false;
+  }, 2400);
+}
+
+function handleEmergencyLinkage(): void {
+  devices.blocked.Entry_Door = false;
+  devices.open.Entry_Door = true;
+  store.applySceneMode('emergency');
+}
 
 const callStatusText = computed<string>(() => {
   switch (store.safety.emergencyCallStatus) {
@@ -22,7 +65,9 @@ const callStatusText = computed<string>(() => {
     case 'calling':
       return '正在连线物业与社区救援...';
     case 'dispatched':
-      return '救援已派发（联动通道已开启）';
+      return store.safety.fireAlarmActive
+        ? '救援队已派发（请启动喷淋灭火并沿绿线疏散）'
+        : '救援已派发（联动通道已开启）';
   }
 });
 
@@ -66,9 +111,11 @@ const callButtonText = computed<string>(() => {
           "
         >
           {{
-            store.safety.fireAlarmActive
-              ? `${FIRE_LOCATION_LABELS[store.safety.fireLocation ?? 'kitchen']}火情告警`
-              : `消防正常 · ${store.scores.safety} 分`
+            extinguishing
+              ? '喷淋灭火中'
+              : store.safety.fireAlarmActive
+                ? `${FIRE_LOCATION_LABELS[store.safety.fireLocation ?? 'kitchen']}火情告警`
+                : `消防正常 · ${store.scores.safety} 分`
           }}
         </span>
       </div>
@@ -78,7 +125,8 @@ const callButtonText = computed<string>(() => {
           class="hud-btn"
           :class="{
             'is-danger':
-              store.safety.fireAlarmActive && store.safety.fireLocation === 'kitchen',
+              store.safety.fireAlarmActive &&
+              store.safety.fireLocation === 'kitchen',
           }"
           @click="store.triggerFire('kitchen')"
         >
@@ -89,7 +137,8 @@ const callButtonText = computed<string>(() => {
           class="hud-btn"
           :class="{
             'is-danger':
-              store.safety.fireAlarmActive && store.safety.fireLocation === 'living',
+              store.safety.fireAlarmActive &&
+              store.safety.fireLocation === 'living',
           }"
           @click="store.triggerFire('living')"
         >
@@ -99,10 +148,11 @@ const callButtonText = computed<string>(() => {
       <button
         type="button"
         class="hud-btn"
-        :disabled="!store.safety.fireAlarmActive"
-        @click="store.clearFireAlarm()"
+        :class="{ 'is-primary': store.safety.fireAlarmActive && !extinguishing }"
+        :disabled="!store.safety.fireAlarmActive || extinguishing"
+        @click="handleSprinklerExtinguish()"
       >
-        解除火灾警报
+        {{ extinguishing ? '喷淋水雾灭火中...' : '启动喷淋灭火' }}
       </button>
     </div>
 
@@ -117,7 +167,11 @@ const callButtonText = computed<string>(() => {
         </span>
       </div>
       <div class="status-note">
-        当前骨骼动作：{{ CHARACTER_ACTION_LABELS[devices.manualAction ?? store.character.currentAction] }}
+        当前骨骼动作：{{
+          CHARACTER_ACTION_LABELS[
+            devices.manualAction ?? store.character.currentAction
+          ]
+        }}
       </div>
       <div class="hud-btn-grid-2">
         <button
@@ -152,7 +206,10 @@ const callButtonText = computed<string>(() => {
           type="button"
           class="hud-btn is-warn"
           style="flex: 1"
-          :disabled="!store.hasActiveAlert || store.safety.emergencyCallStatus !== 'idle'"
+          :disabled="
+            !store.hasActiveAlert ||
+            store.safety.emergencyCallStatus !== 'idle'
+          "
           @click="store.triggerEmergencyCall()"
         >
           {{ callButtonText }}
@@ -161,8 +218,10 @@ const callButtonText = computed<string>(() => {
           type="button"
           class="hud-btn"
           :class="{ 'is-danger': store.smart.sceneMode === 'emergency' }"
-          :disabled="!store.hasActiveAlert || store.smart.sceneMode === 'emergency'"
-          @click="store.applySceneMode('emergency')"
+          :disabled="
+            !store.hasActiveAlert || store.smart.sceneMode === 'emergency'
+          "
+          @click="handleEmergencyLinkage()"
         >
           {{ store.smart.sceneMode === 'emergency' ? '应急已联动' : '应急联动' }}
         </button>

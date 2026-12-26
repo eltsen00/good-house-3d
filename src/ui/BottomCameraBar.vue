@@ -30,7 +30,7 @@ function handleResetAll(event: MouseEvent): void {
     class="hud-bottom-bar hud-surface hud-interactive"
     aria-label="预设视角与全局重置"
   >
-    <HudIcon name="camera"/>
+    <HudIcon name="camera" :size="16" />
     <button
       v-for="cam in PRESET_CAMERAS"
       :key="cam.id"
@@ -42,14 +42,14 @@ function handleResetAll(event: MouseEvent): void {
       {{ cam.label }}
     </button>
 
-    <span class="hud-divider-v" aria-hidden="true" />
-
     <button
       type="button"
-      class="hud-btn is-warn"
+      class="hud-btn is-reset-icon"
+      title="一键重置全部演示状态"
+      aria-label="一键重置"
       @click="handleResetAll($event)"
     >
-      <HudIcon name="reset" :size="14"/>一键重置
+      <HudIcon name="reset" :size="15" />
     </button>
   </nav>
 </template>

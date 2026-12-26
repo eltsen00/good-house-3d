@@ -162,6 +162,20 @@ export class HouseScene {
     try { this.safetyModule?.reset(); } catch (error) { this.deps.onNotice?.(`安全模块复位失败：${describeError(error)}`); }
   }
 
+  /** 启动 3D 消防喷淋水雾灭火序列，熄灭完成后执行回调。 */
+  extinguishFire(onComplete?: () => void): void {
+    if (!this.safetyModule) {
+      onComplete?.();
+      return;
+    }
+    try {
+      this.safetyModule.startSprinklerExtinguish(onComplete);
+    } catch (error) {
+      this.deps.onNotice?.(`喷淋灭火启动失败：${describeError(error)}`);
+      onComplete?.();
+    }
+  }
+
   /** 技术相机模式（漫游/轨道），按契约不进 HouseState。 */
   get navigationMode(): 'orbit' | 'walk' {
     return this.viewer?.getMetrics().navigationMode ?? 'orbit';

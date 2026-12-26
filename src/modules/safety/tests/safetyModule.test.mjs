@@ -114,3 +114,42 @@ test('SafetyModule tracks resident fall position and shifts SOS beacon color acr
 
   safety.dispose();
 });
+
+test('SafetyModule escape chevrons point forward, ceiling beacons stay warning-tinted during active fire, and sprinkler extinguishes cleanly', () => {
+  const { scene, root } = buildMockHouse();
+  const state = createInitialHouseState();
+  const safety = new SafetyModule();
+  safety.init(scene, root);
+
+  const ribbon = root.getObjectByName('Safety_EscapeRoute_Kitchen');
+  assert.ok(
+    ribbon.material.fragmentShader.includes('+ edgeDist * 0.42'),
+    'escape chevron shader must lead forward at center (+edgeDist)',
+  );
+
+  // Active fire with rescue dispatched must keep ceiling alarm warning amber/red (not green)
+  state.safety.fireAlarmActive = true;
+  state.safety.fireLocation = 'living';
+  state.safety.emergencyCallStatus = 'dispatched';
+  for (let i = 0; i < 6; i += 1) safety.update(0.05, state);
+  const beacons = root.getObjectByName('Safety_AlarmBeacons');
+  const firstDome = beacons.children[0];
+  assert.equal(firstDome.material.color.getHex(), 0xf97316);
+
+  // Trigger ceiling sprinkler extinguish sequence
+  let finished = false;
+  safety.startSprinklerExtinguish(() => {
+    finished = true;
+    state.safety.fireAlarmActive = false;
+  });
+  assert.equal(safety.isSprinklerActive, true);
+  safety.update(0.1, state);
+  assert.equal(root.getObjectByName('Safety_SprinklerMist')?.visible, true);
+
+  for (let i = 0; i < 24; i += 1) safety.update(0.1, state);
+  assert.equal(finished, true);
+  assert.equal(safety.isSprinklerActive, false);
+  assert.equal(root.getObjectByName('Safety_SprinklerMist')?.visible, false);
+
+  safety.dispose();
+});

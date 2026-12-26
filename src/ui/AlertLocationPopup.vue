@@ -1,10 +1,33 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, inject } from 'vue';
+import { mapViewer } from '@/modules/interaction/villaFloors';
 import { useHouseStore } from '@/store/useHouseStore';
 import type { PresetCameraId } from '@/types/houseState';
 import { EMERGENCY_CALL_STATUS_LABELS, FIRE_LOCATION_LABELS } from '@/ui/labels';
 
 const store = useHouseStore();
+const viewer = inject(mapViewer, () => null);
+
+function focusAlertSite(): void {
+  const v = viewer();
+  if (v?.modelRoot) {
+    if (store.safety.fireAlarmActive) {
+      v.inspectSite(
+        store.safety.fireLocation === 'living' ? 'fireLiving' : 'fireKitchen',
+      );
+      return;
+    }
+    if (store.safety.fallDetected) {
+      v.inspectSite('fall');
+      return;
+    }
+  }
+  store.setActivePresetCamera(alertSummary.value.targetCamera);
+}
+
+function triggerSprinkler(): void {
+  window.dispatchEvent(new CustomEvent('good-house:extinguish-fire'));
+}
 
 const alertSummary = computed<{
   title: string;
@@ -83,9 +106,17 @@ const callButtonLabel = computed<string>(() => {
       <button
         type="button"
         class="hud-btn is-primary"
-        @click="store.setActivePresetCamera(alertSummary.targetCamera)"
+        @click="focusAlertSite()"
       >
         定位视角
+      </button>
+      <button
+        v-if="store.safety.fireAlarmActive"
+        type="button"
+        class="hud-btn"
+        @click="triggerSprinkler()"
+      >
+        喷淋灭火
       </button>
       <button
         type="button"
@@ -120,7 +151,7 @@ const callButtonLabel = computed<string>(() => {
   align-items: center;
   gap: 7px;
   font-size: 12px;
-  color: #fee2e2;
+  color: #8f2218;
   min-width: 0;
 }
 
@@ -133,6 +164,6 @@ const callButtonLabel = computed<string>(() => {
 .alert-popup-detail {
   font-size: 11px;
   line-height: 1.4;
-  color: #fecaca;
+  color: #9e3d32;
 }
 </style>

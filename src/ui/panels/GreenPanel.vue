@@ -429,15 +429,15 @@ const loadSegments = computed<readonly LoadSegment[]>(() => {
 }
 
 .rainwater-card {
-  border-color: rgba(56, 189, 248, 0.24);
-  background: rgba(8, 28, 48, 0.42);
+  border-color: rgba(42, 140, 184, 0.28);
+  background: rgba(227, 242, 249, 0.62);
   transition: border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
 }
 
 .rainwater-card.is-active {
-  border-color: rgba(56, 189, 248, 0.62);
-  background: rgba(10, 42, 68, 0.56);
-  box-shadow: inset 0 0 18px rgba(14, 165, 233, 0.14);
+  border-color: rgba(42, 140, 184, 0.56);
+  background: rgba(214, 237, 248, 0.78);
+  box-shadow: inset 0 0 14px rgba(42, 140, 184, 0.08);
 }
 
 .rainwater-title {
@@ -450,13 +450,13 @@ const loadSegments = computed<readonly LoadSegment[]>(() => {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: rgba(148, 163, 184, 0.5);
+  background: rgba(124, 98, 76, 0.35);
   flex-shrink: 0;
 }
 
 .rainwater-dot.is-active {
-  background: #38bdf8;
-  box-shadow: 0 0 8px rgba(56, 189, 248, 0.9);
+  background: #2a8cb8;
+  box-shadow: 0 0 6px rgba(42, 140, 184, 0.7);
 }
 
 .rainwater-segmented {
@@ -464,9 +464,9 @@ const loadSegments = computed<readonly LoadSegment[]>(() => {
 }
 
 .is-water-btn.is-active {
-  background: rgba(14, 165, 233, 0.3);
-  border-color: rgba(56, 189, 248, 0.68);
-  color: #e0f2fe;
+  background: #2a8cb8;
+  border-color: #2a8cb8;
+  color: #fffdf9;
 }
 
 .tank-head {
@@ -478,7 +478,7 @@ const loadSegments = computed<readonly LoadSegment[]>(() => {
 }
 
 .water b {
-  color: #7de1fa;
+  color: #1c6588;
   font-variant-numeric: tabular-nums;
 }
 
@@ -486,12 +486,12 @@ const loadSegments = computed<readonly LoadSegment[]>(() => {
   display: flex;
   justify-content: space-between;
   font-size: 10px;
-  color: #bed7e7;
+  color: #2c627b;
   font-variant-numeric: tabular-nums;
 }
 
 .rainwater-kpi {
-  background: rgba(5, 17, 32, 0.64);
+  background: rgba(255, 253, 249, 0.85);
 }
 
 .rainwater-flow-hint {
@@ -525,7 +525,7 @@ const loadSegments = computed<readonly LoadSegment[]>(() => {
 }
 
 .power-solar-fill {
-  background: linear-gradient(90deg, #22c55e, #38bdf8);
+  background: linear-gradient(90deg, #6ead58, #b8532f);
 }
 
 .power-source-row {
@@ -536,11 +536,12 @@ const loadSegments = computed<readonly LoadSegment[]>(() => {
 }
 
 .src-solar {
-  color: #86efac;
+  color: var(--accent-sage-text);
+  font-weight: 600;
 }
 
 .src-surplus {
-  color: #38bdf8;
+  color: var(--accent-terracotta);
   font-weight: 600;
 }
 
@@ -598,11 +599,11 @@ const loadSegments = computed<readonly LoadSegment[]>(() => {
 }
 
 .benefit-card .is-accent-green {
-  color: #86efac;
+  color: var(--accent-sage-text);
 }
 
 .benefit-card .is-accent-cyan {
-  color: #7dd3fc;
+  color: var(--accent-terracotta);
 }
 
 .benefit-sub {

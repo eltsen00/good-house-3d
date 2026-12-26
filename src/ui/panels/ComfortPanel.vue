@@ -436,9 +436,9 @@ function handleResetComfort(): void {
   font-size: 10px;
   line-height: 1.4;
   color: var(--hud-text-muted);
-  padding: 5px 7px;
-  border-radius: 6px;
-  background: rgba(6, 15, 29, 0.48);
-  border: 1px solid rgba(56, 189, 248, 0.14);
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(255, 253, 249, 0.78);
+  border: 1px solid var(--hud-border-subtle);
 }
 </style>

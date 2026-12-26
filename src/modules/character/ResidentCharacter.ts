@@ -169,11 +169,7 @@ export class ResidentCharacter implements FeatureModule {
       WALK_METRES_PER_SECOND*this.playingAction.getClip().duration/WALK_STRIDE);
 
     if (currentAction === 'Fall') {
-      // Aim down the longer half of the aisle, away from the raised edge of the rug.
-      const { x, z } = this.model.position;
-      const south = z <= (PATROL_NORTH + PATROL_SOUTH) / 2;
-      const across = PATROL_EAST - TURN_RADIUS - x;
-      this.face(Math.atan2(across, south ? 1.55 : -1.55), deltaSeconds);
+      // Keep the resident's natural orientation during a fall instead of spinning feet on the floor.
     } else if (currentAction === 'Walk' && patrolEnabled) {
       this.patrolDistance = (this.patrolDistance + WALK_METRES_PER_SECOND * deltaSeconds) % LAP;
       this.followAisle(deltaSeconds);
@@ -259,8 +255,12 @@ export class ResidentCharacter implements FeatureModule {
     if(prev && ((prev.name==='Walk'&&name==='Run')||(prev.name==='Run'&&name==='Walk'))){
       const phase=this.playingAction!.time/prev.duration*(prev.name==='Run'?3:1);
       next.time=phase%1*next.getClip().duration/(name==='Run'?3:1);
+    } else if (name === 'Fall' && next.getClip().duration > 3.5) {
+      // Skip the 2.55s theatrical Mixamo Dying stagger lead-in and play at natural slip speed.
+      next.time = 2.55;
+      next.setEffectiveTimeScale(1.45);
     }
-    const fade=name==='Jump' ? .086 : prev?.name==='Jump' ? .12 : FADE_SECONDS;
+    const fade=name==='Jump' ? .086 : prev?.name==='Jump' ? .12 : name==='Fall' ? .26 : FADE_SECONDS;
     this.playingAction?.crossFadeTo(next, fade, false);
     this.playingAction = next;
   }

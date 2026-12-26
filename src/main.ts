@@ -106,8 +106,21 @@ async function mountScene(pinia: Pinia, map: { scene: HouseScene | null }): Prom
     if (name === 'resetAll') after(() => { scene?.sceneViewer?.requestReset(); });
   });
 
+  const handleExtinguishEvent = () => {
+    if (!store.safety.fireAlarmActive) return;
+    if (scene) {
+      scene.extinguishFire(() => {
+        store.clearFireAlarm();
+      });
+    } else {
+      store.clearFireAlarm();
+    }
+  };
+  window.addEventListener('good-house:extinguish-fire', handleExtinguishEvent);
+
   window.addEventListener('pagehide', (event) => {
     if (event.persisted) return;
+    window.removeEventListener('good-house:extinguish-fire', handleExtinguishEvent);
     unsubscribe();
     scene?.stop();
     overlay.dispose();

@@ -111,10 +111,10 @@ onBeforeUnmount(()=>clearInterval(timer));
 <style scoped>
 :global(body:has(.atlas) .guides){display:none}
 .guides{position:absolute;inset:0;overflow:hidden;pointer-events:none}
-.pin{position:absolute;left:0;top:0;will-change:transform;font:600 12px "Microsoft YaHei",sans-serif;white-space:nowrap;background:#0c2034e6;border:1px solid var(--tone);border-radius:8px;padding:5px 10px;color:#f5fcff;box-shadow:0 3px 10px #03162745}
-.pin:after,.pin:before{content:'';position:absolute;background:var(--tone);left:50%;width:1px;height:16px;top:100%}
-.pin:after{border-radius:50%;width:6px;height:6px;margin-left:-3px;top:calc(100% + 14px);box-shadow:0 0 0 4px #10233855}
-.comfort .pin {background:#102436c9}
+.pin{position:absolute;left:0;top:0;will-change:transform;font:600 12px "PingFang SC","Microsoft YaHei",sans-serif;white-space:nowrap;background:rgba(255,253,249,.92);border:1.5px solid var(--tone);border-radius:999px;padding:4px 11px;color:#2e241d;box-shadow:0 4px 14px rgba(42,30,20,.16)}
+.pin:after,.pin:before{content:'';position:absolute;background:var(--tone);left:50%;width:1.5px;height:14px;top:100%}
+.pin:after{border-radius:50%;width:7px;height:7px;margin-left:-3.5px;top:calc(100% + 12px);box-shadow:0 0 0 3px rgba(255,253,249,.8)}
+.comfort .pin {background:rgba(255,253,249,.9)}
 .comfort .pin:after{box-shadow:0 0 0 5px color-mix(in srgb,var(--tone) 26%,transparent)}
 .flow{animation:run .72s linear infinite}
 @keyframes run{to{stroke-dashoffset:-38}}

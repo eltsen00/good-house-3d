@@ -30,13 +30,13 @@ const PANEL_BASE = {
   position: 'absolute',
   display: 'none',
   maxWidth: '420px',
-  padding: '10px 14px',
-  borderRadius: '10px',
-  border: '1px solid rgba(148, 163, 184, 0.35)',
-  background: 'rgba(8, 18, 30, 0.86)',
-  color: 'var(--hud-text, #e2ecf8)',
-  font: '12px/1.6 system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif',
-  boxShadow: '0 12px 32px rgba(2, 8, 18, 0.48)',
+  padding: '10px 16px',
+  borderRadius: '14px',
+  border: '1px solid rgba(255, 255, 255, 0.8)',
+  background: 'rgba(251, 248, 242, 0.94)',
+  color: 'var(--hud-text, #2e241d)',
+  font: '12px/1.6 system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif',
+  boxShadow: '0 12px 32px rgba(42, 30, 20, 0.16)',
   pointerEvents: 'none',
 } as const;
 
@@ -207,7 +207,7 @@ export class SceneStatusOverlay {
     this.walkButton.setAttribute('aria-pressed', String(mode === 'walk'));
     this.walkButton.textContent = mode === 'walk'
       ? '退出漫游 (Esc)'
-      : '漫游 (WASD)';
+      : '进入漫游  ›';
   }
 
   private showCard(title: string, detail: string, options: { retry?: boolean; autoHideMs?: number; tone?: 'info' | 'error' } = {}): void {

@@ -18,6 +18,8 @@ type FireZone = 'kitchen' | 'living';
 
 const FLAME_CAPACITY = 110;
 const SMOKE_CAPACITY = 90;
+const SPRINKLER_CAPACITY = 120;
+const SPRINKLER_DURATION = 1.85;
 const ESCAPE_PARTICLE_CAPACITY = 48;
 const ESCAPE_FLOOR_Y = 0.088;
 const ESCAPE_RIBBON_HALF_WIDTH = 0.19;
@@ -187,8 +189,8 @@ function createEscapeRibbonMaterial(timeUniform: { value: number }): THREE.Shade
       void main() {
         float edgeDist = abs(vUv.y - 0.5) * 2.0;
         float rail = smoothstep(0.66, 0.92, edgeDist) * (1.0 - smoothstep(0.92, 1.0, edgeDist));
-        // Forward-marching chevron arrows along u (metres from origin toward exit)
-        float chevCoord = fract((vUv.x - uTime * 1.65) * 1.45 - edgeDist * 0.42);
+        // Forward-marching chevron arrows along +u (pointing outward toward the front exit)
+        float chevCoord = fract((vUv.x - uTime * 1.65) * 1.45 + edgeDist * 0.42);
         float chevron = smoothstep(0.08, 0.24, chevCoord) * (1.0 - smoothstep(0.42, 0.58, chevCoord));
         float centerMask = 1.0 - smoothstep(0.58, 0.84, edgeDist);
         float baseGlow = (1.0 - smoothstep(0.0, 0.95, edgeDist)) * 0.26;
@@ -344,6 +346,20 @@ export class SafetyModule implements FeatureModule {
   private smokeSizes = new Float32Array(0);
   private smokeLives = new Float32Array(0);
   private smokeAlphaUniform = { value: 0 };
+  private smokeSteamUniform = { value: 0 };
+
+  // Ceiling sprinkler water-mist pool (active during extinguish sequence)
+  private sprinklerPoints: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial> | null = null;
+  private sprinklerPositions = new Float32Array(0);
+  private sprinklerVelocity = new Float32Array(0);
+  private sprinklerAges = new Float32Array(0);
+  private sprinklerLifetimes = new Float32Array(0);
+  private sprinklerSizes = new Float32Array(0);
+  private sprinklerLives = new Float32Array(0);
+  private sprinklerAlphaUniform = { value: 0 };
+  private extinguishing = false;
+  private extinguishElapsed = 0;
+  private onExtinguishComplete: (() => void) | null = null;
 
   // Fire base glow, volumetric flame tongues & ceiling alarm cones
   private fireGlowMesh: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial> | null = null;
@@ -386,6 +402,27 @@ export class SafetyModule implements FeatureModule {
 
   get currentFireZone(): FireZone {
     return this.activeZone;
+  }
+
+  get isSprinklerActive(): boolean {
+    return this.extinguishing;
+  }
+
+  /**
+   * Starts a 1.85s 3D ceiling sprinkler mist sequence that visibly suppresses
+   * the active fire into white steam and invokes `onComplete` once doused.
+   */
+  startSprinklerExtinguish(onComplete?: () => void): void {
+    if (!this.active || this.disposed) {
+      onComplete?.();
+      return;
+    }
+    this.extinguishing = true;
+    this.extinguishElapsed = 0;
+    this.onExtinguishComplete = onComplete ?? null;
+    for (let i = 0; i < SPRINKLER_CAPACITY; i += 1) {
+      this.spawnSprinkler(i, true);
+    }
   }
 
   init(_scene: THREE.Scene, rootModel: THREE.Object3D): void {
@@ -523,7 +560,10 @@ export class SafetyModule implements FeatureModule {
       new THREE.BufferAttribute(this.smokeSizes, 1).setUsage(THREE.DynamicDrawUsage),
     );
     const smokeMat = new THREE.ShaderMaterial({
-      uniforms: { uAlpha: this.smokeAlphaUniform },
+      uniforms: {
+        uAlpha: this.smokeAlphaUniform,
+        uSteam: this.smokeSteamUniform,
+      },
       transparent: true,
       depthWrite: false,
       vertexShader: /* glsl */ `
@@ -540,6 +580,7 @@ export class SafetyModule implements FeatureModule {
       `,
       fragmentShader: /* glsl */ `
         uniform float uAlpha;
+        uniform float uSteam;
         varying float vLife;
         void main() {
           vec2 p = (gl_PointCoord - 0.5) * 2.0;
@@ -549,7 +590,9 @@ export class SafetyModule implements FeatureModule {
           float fade = smoothstep(0.0, 0.2, vLife) * (1.0 - smoothstep(0.62, 1.0, vLife));
           vec3 emberLit = vec3(0.46, 0.16, 0.05);
           vec3 darkSmoke = vec3(0.1, 0.11, 0.13);
-          vec3 col = mix(emberLit, darkSmoke, smoothstep(0.05, 0.35, vLife));
+          vec3 whiteSteam = vec3(0.86, 0.92, 0.96);
+          vec3 soot = mix(emberLit, darkSmoke, smoothstep(0.05, 0.35, vLife));
+          vec3 col = mix(soot, whiteSteam, clamp(uSteam, 0.0, 1.0));
           gl_FragColor = vec4(col, soft * fade * uAlpha * 0.76);
           #include <colorspace_fragment>
         }
@@ -646,6 +689,71 @@ export class SafetyModule implements FeatureModule {
     }
     for (let i = 0; i < SMOKE_CAPACITY; i += 1) {
       this.spawnSmoke(i, true);
+    }
+
+    // 5. Ceiling sprinkler water-mist pool (downward fine spray during extinguishing)
+    this.sprinklerPositions = new Float32Array(SPRINKLER_CAPACITY * 3);
+    this.sprinklerVelocity = new Float32Array(SPRINKLER_CAPACITY * 3);
+    this.sprinklerAges = new Float32Array(SPRINKLER_CAPACITY);
+    this.sprinklerLifetimes = new Float32Array(SPRINKLER_CAPACITY);
+    this.sprinklerSizes = new Float32Array(SPRINKLER_CAPACITY);
+    this.sprinklerLives = new Float32Array(SPRINKLER_CAPACITY);
+
+    const sprinklerGeo = new THREE.BufferGeometry();
+    sprinklerGeo.setAttribute(
+      'position',
+      new THREE.BufferAttribute(this.sprinklerPositions, 3).setUsage(THREE.DynamicDrawUsage),
+    );
+    sprinklerGeo.setAttribute(
+      'aLife',
+      new THREE.BufferAttribute(this.sprinklerLives, 1).setUsage(THREE.DynamicDrawUsage),
+    );
+    sprinklerGeo.setAttribute(
+      'aSize',
+      new THREE.BufferAttribute(this.sprinklerSizes, 1).setUsage(THREE.DynamicDrawUsage),
+    );
+    const sprinklerMat = new THREE.ShaderMaterial({
+      uniforms: { uAlpha: this.sprinklerAlphaUniform },
+      transparent: true,
+      depthWrite: false,
+      toneMapped: false,
+      vertexShader: /* glsl */ `
+        attribute float aLife;
+        attribute float aSize;
+        varying float vLife;
+        void main() {
+          vLife = aLife;
+          vec4 viewPos = modelViewMatrix * vec4(position, 1.0);
+          gl_Position = projectionMatrix * viewPos;
+          gl_PointSize = clamp(aSize * (0.7 + 0.9 * aLife) * 185.0 / max(-viewPos.z, 1.2), 5.0, 52.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uAlpha;
+        varying float vLife;
+        void main() {
+          vec2 p = (gl_PointCoord - 0.5) * 2.0;
+          float r = length(p);
+          if (r > 1.0) discard;
+          float soft = pow(1.0 - r, 1.75);
+          float fade = smoothstep(0.0, 0.14, vLife) * (1.0 - smoothstep(0.68, 1.0, vLife));
+          vec3 mistCol = mix(vec3(0.74, 0.93, 1.0), vec3(0.95, 0.99, 1.0), vLife);
+          gl_FragColor = vec4(mistCol, soft * fade * uAlpha * 0.85);
+          #include <colorspace_fragment>
+        }
+      `,
+    });
+    this.geometries.push(sprinklerGeo);
+    this.materials.push(sprinklerMat);
+
+    const sprinklerPoints = new THREE.Points(sprinklerGeo, sprinklerMat);
+    sprinklerPoints.name = 'Safety_SprinklerMist';
+    markNonInteractive(sprinklerPoints);
+    sprinklerPoints.visible = false;
+    parent.add(sprinklerPoints);
+    this.sprinklerPoints = sprinklerPoints;
+    for (let i = 0; i < SPRINKLER_CAPACITY; i += 1) {
+      this.spawnSprinkler(i, true);
     }
   }
 
@@ -817,12 +925,37 @@ export class SafetyModule implements FeatureModule {
     this.smokeSizes[index] = 0.42 + ((index % 4) * 0.1);
   }
 
+  private spawnSprinkler(index: number, staggered: boolean): void {
+    const angle = ((index * 2.399963) % (Math.PI * 2));
+    const spread = 0.25 + (((index * 0.31) % 1) * 0.72);
+    const o = this.currentFireOrigin;
+    const base = index * 3;
+    const ceilingY = 2.86;
+    this.sprinklerPositions[base] = o.x + Math.cos(angle) * 0.12;
+    this.sprinklerPositions[base + 1] = ceilingY;
+    this.sprinklerPositions[base + 2] = o.z + Math.sin(angle) * 0.12;
+
+    this.sprinklerVelocity[base] = Math.cos(angle) * spread;
+    this.sprinklerVelocity[base + 1] = -(2.4 + ((index % 5) * 0.32));
+    this.sprinklerVelocity[base + 2] = Math.sin(angle) * spread;
+
+    const life = 0.62 + ((index % 5) * 0.08);
+    this.sprinklerLifetimes[index] = life;
+    const age = staggered ? ((index / SPRINKLER_CAPACITY) * life) : 0;
+    this.sprinklerAges[index] = age;
+    this.sprinklerLives[index] = age / life;
+    this.sprinklerSizes[index] = 0.24 + ((index % 4) * 0.06);
+  }
+
   private reanchorFireParticles(): void {
     for (let i = 0; i < FLAME_CAPACITY; i += 1) {
       this.spawnFlame(i, true);
     }
     for (let i = 0; i < SMOKE_CAPACITY; i += 1) {
       this.spawnSmoke(i, true);
+    }
+    for (let i = 0; i < SPRINKLER_CAPACITY; i += 1) {
+      this.spawnSprinkler(i, true);
     }
     if (this.flamePoints) {
       (this.flamePoints.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
@@ -850,7 +983,23 @@ export class SafetyModule implements FeatureModule {
       this.reanchorFireParticles();
     }
 
-    const fireTarget = fireAlarmActive ? 1 : 0;
+    if (this.extinguishing) {
+      this.extinguishElapsed += dt;
+      if (this.extinguishElapsed >= SPRINKLER_DURATION) {
+        this.extinguishing = false;
+        this.extinguishElapsed = 0;
+        const done = this.onExtinguishComplete;
+        this.onExtinguishComplete = null;
+        done?.();
+      }
+    }
+
+    const extinguishRatio = this.extinguishing
+      ? Math.min(1, this.extinguishElapsed / SPRINKLER_DURATION)
+      : 0;
+    const fireTarget = fireAlarmActive
+      ? Math.max(0, 1 - extinguishRatio * 1.25)
+      : 0;
     const fallTarget = fallDetected ? 1 : 0;
     const fadeStep = dt > 0 ? Math.min(1, dt * 4.5) : 1;
     this.fireBlend += (fireTarget - this.fireBlend) * fadeStep;
@@ -858,26 +1007,31 @@ export class SafetyModule implements FeatureModule {
     if (Math.abs(this.fireBlend - fireTarget) < 0.004) this.fireBlend = fireTarget;
     if (Math.abs(this.fallBlend - fallTarget) < 0.004) this.fallBlend = fallTarget;
 
-    if (this.fireBlend > 0.01 || this.fallBlend > 0.01) {
+    if (this.fireBlend > 0.01 || this.fallBlend > 0.01 || this.extinguishing) {
       this.elapsed += dt;
       this.timeUniform.value = this.elapsed;
     }
 
-    this.updateFireAndEscape(dt);
-    this.updateAlarmBeacons(emergencyCallStatus);
+    this.smokeSteamUniform.value = extinguishRatio;
+    this.updateFireAndEscape(dt, extinguishRatio);
+    this.updateSprinklerMist(dt, extinguishRatio);
+    this.updateAlarmBeacons(emergencyCallStatus, fireAlarmActive);
     this.updateFallMarker(emergencyCallStatus);
   }
 
-  private updateFireAndEscape(dt: number): void {
+  private updateFireAndEscape(dt: number, extinguishRatio: number): void {
     const fireVisible = this.fireBlend > 0.01;
+    const steamVisible = fireVisible || this.extinguishing;
     this.flameAlphaUniform.value = this.fireBlend;
-    this.smokeAlphaUniform.value = this.fireBlend;
+    this.smokeAlphaUniform.value = this.extinguishing
+      ? Math.max(this.fireBlend, Math.sin(extinguishRatio * Math.PI) * 0.85)
+      : this.fireBlend;
 
     if (this.flamePoints) {
       this.flamePoints.visible = fireVisible;
     }
     if (this.smokePoints) {
-      this.smokePoints.visible = fireVisible;
+      this.smokePoints.visible = steamVisible;
     }
     if (this.fireGlowMesh) {
       this.fireGlowMesh.visible = fireVisible;
@@ -891,6 +1045,8 @@ export class SafetyModule implements FeatureModule {
     if (this.fireCoreGroup) {
       this.fireCoreGroup.visible = fireVisible;
       this.fireCoreGroup.position.copy(this.currentFireOrigin);
+      const shrink = Math.max(0.15, 1 - extinguishRatio * 0.9);
+      this.fireCoreGroup.scale.set(shrink, shrink, shrink);
     }
 
     if (fireVisible && dt > 0 && this.flamePoints && this.smokePoints) {
@@ -964,15 +1120,54 @@ export class SafetyModule implements FeatureModule {
     }
   }
 
-  private updateAlarmBeacons(callStatus: HouseState['safety']['emergencyCallStatus']): void {
+  private updateSprinklerMist(dt: number, extinguishRatio: number): void {
+    if (!this.sprinklerPoints) return;
+    const visible = this.extinguishing;
+    this.sprinklerPoints.visible = visible;
+    if (!visible) {
+      this.sprinklerAlphaUniform.value = 0;
+      return;
+    }
+    const envelope = Math.sin(Math.min(1, extinguishRatio) * Math.PI);
+    this.sprinklerAlphaUniform.value = Math.max(0.25, envelope);
+    if (dt <= 0) return;
+
+    const floorY = this.currentFireOrigin.y - 0.1;
+    for (let i = 0; i < SPRINKLER_CAPACITY; i += 1) {
+      const age = this.sprinklerAges[i]! + dt;
+      const life = this.sprinklerLifetimes[i]!;
+      const base = i * 3;
+      if (age >= life || this.sprinklerPositions[base + 1]! <= floorY) {
+        this.spawnSprinkler(i, false);
+        continue;
+      }
+      this.sprinklerAges[i] = age;
+      this.sprinklerLives[i] = age / life;
+      this.sprinklerPositions[base] = this.sprinklerPositions[base]! + this.sprinklerVelocity[base]! * dt;
+      this.sprinklerPositions[base + 1] = this.sprinklerPositions[base + 1]! + this.sprinklerVelocity[base + 1]! * dt;
+      this.sprinklerPositions[base + 2] = this.sprinklerPositions[base + 2]! + this.sprinklerVelocity[base + 2]! * dt;
+    }
+    (this.sprinklerPoints.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+    (this.sprinklerPoints.geometry.getAttribute('aLife') as THREE.BufferAttribute).needsUpdate = true;
+  }
+
+  private updateAlarmBeacons(
+    callStatus: HouseState['safety']['emergencyCallStatus'],
+    fireAlarmActive: boolean,
+  ): void {
     if (!this.alarmGroup) return;
     const alertLevel = Math.max(this.fireBlend, this.fallBlend);
     const visible = alertLevel > 0.01;
     this.alarmGroup.visible = visible;
     if (!visible) return;
 
-    const beaconHex =
-      callStatus === 'dispatched'
+    // Keep ceiling alarm red/amber while active fire is still burning;
+    // only turn calming green when fire is out (e.g. fall rescue dispatched).
+    const beaconHex = fireAlarmActive
+      ? callStatus === 'idle'
+        ? 0xff2a2a
+        : 0xf97316
+      : callStatus === 'dispatched'
         ? 0x10b981
         : callStatus === 'calling'
           ? 0xf59e0b
@@ -1006,6 +1201,7 @@ export class SafetyModule implements FeatureModule {
     }
     const trackNode = this.residentHipsNode ?? this.residentNode;
     if (trackNode) {
+      this.residentNode?.updateWorldMatrix(true, true);
       trackNode.getWorldPosition(this.residentPos);
       this.rootModel.worldToLocal(this.residentPos);
     } else {
@@ -1036,14 +1232,23 @@ export class SafetyModule implements FeatureModule {
     this.timeUniform.value = 0;
     this.fireBlend = 0;
     this.fallBlend = 0;
+    this.extinguishing = false;
+    this.extinguishElapsed = 0;
+    this.onExtinguishComplete = null;
+    this.smokeSteamUniform.value = 0;
+    this.sprinklerAlphaUniform.value = 0;
     this.activeZone = 'kitchen';
     this.currentFireOrigin.copy(this.kitchenOrigin);
     this.reanchorFireParticles();
 
     if (this.flamePoints) this.flamePoints.visible = false;
     if (this.smokePoints) this.smokePoints.visible = false;
+    if (this.sprinklerPoints) this.sprinklerPoints.visible = false;
     if (this.fireGlowMesh) this.fireGlowMesh.visible = false;
-    if (this.fireCoreGroup) this.fireCoreGroup.visible = false;
+    if (this.fireCoreGroup) {
+      this.fireCoreGroup.visible = false;
+      this.fireCoreGroup.scale.set(1, 1, 1);
+    }
     if (this.alarmGroup) this.alarmGroup.visible = false;
     if (this.kitchenRibbon) this.kitchenRibbon.visible = false;
     if (this.livingRibbon) this.livingRibbon.visible = false;
@@ -1068,6 +1273,9 @@ export class SafetyModule implements FeatureModule {
     this.alarmConeMaterials = [];
     this.flamePoints = null;
     this.smokePoints = null;
+    this.sprinklerPoints = null;
+    this.extinguishing = false;
+    this.onExtinguishComplete = null;
     this.fireGlowMesh = null;
     this.fireCoreGroup = null;
     this.alarmGroup = null;

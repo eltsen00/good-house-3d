@@ -8,10 +8,10 @@ const chartRef = ref<HTMLElement | null>(null);
 
 useEChart(chartRef, (): HouseChartOption => {
   const isAlert = store.hasActiveAlert;
-  const lineColor = isAlert ? '#ef4444' : '#38bdf8';
+  const lineColor = isAlert ? '#cf4234' : '#b8532f';
   const areaColor = isAlert
-    ? 'rgba(239, 68, 68, 0.28)'
-    : 'rgba(56, 189, 248, 0.26)';
+    ? 'rgba(207, 66, 52, 0.24)'
+    : 'rgba(184, 83, 47, 0.22)';
   const { safety, comfort, green, smart } = store.scores;
 
   return {
@@ -20,10 +20,10 @@ useEChart(chartRef, (): HouseChartOption => {
     tooltip: {
       trigger: 'item',
       confine: true,
-      backgroundColor: 'rgba(9, 19, 34, 0.92)',
-      borderColor: 'rgba(56, 189, 248, 0.42)',
+      backgroundColor: 'rgba(255, 253, 249, 0.96)',
+      borderColor: 'rgba(184, 83, 47, 0.32)',
       textStyle: {
-        color: '#eaf3ff',
+        color: '#2e241d',
         fontSize: 10,
       },
     },
@@ -33,22 +33,23 @@ useEChart(chartRef, (): HouseChartOption => {
       splitNumber: 4,
       axisNameGap: 6,
       axisName: {
-        color: '#93acc7',
+        color: '#6d5e52',
         fontSize: 10,
+        fontWeight: 600,
       },
       splitLine: {
         lineStyle: {
-          color: 'rgba(148, 163, 184, 0.2)',
+          color: 'rgba(124, 98, 76, 0.18)',
         },
       },
       splitArea: {
         areaStyle: {
-          color: ['rgba(56, 189, 248, 0.03)', 'rgba(15, 23, 42, 0.14)'],
+          color: ['rgba(255, 253, 249, 0.5)', 'rgba(236, 227, 215, 0.26)'],
         },
       },
       axisLine: {
         lineStyle: {
-          color: 'rgba(148, 163, 184, 0.24)',
+          color: 'rgba(124, 98, 76, 0.22)',
         },
       },
       indicator: [
@@ -62,7 +63,7 @@ useEChart(chartRef, (): HouseChartOption => {
       {
         type: 'radar',
         symbol: 'circle',
-        symbolSize: 4,
+        symbolSize: 5,
         itemStyle: { color: lineColor },
         lineStyle: { color: lineColor, width: 2 },
         areaStyle: { color: areaColor },

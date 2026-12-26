@@ -37,8 +37,6 @@ const pen=[
  'M9 19C32 11 26 -6 11 5C-6 18 31 24 18 38C6 49 -11 34 9 19',
  'M21 12C16 -12 -5 15 5 22Q15 27 22 8Q19 29 6 42',
 ];
-const strokes=['M4 2H20','M22 5V19','M22 25V39','M20 42H4','M2 39V25','M2 19V5','M4 22H20'];
-const numerals=['012345','12','01643','01623','5612','05623','056234','012','0123456','012356'];
 const digits=computed(()=>[...time.value.replace(':','')].map(Number));
 function dismiss(e:KeyboardEvent) {
   if (!open.value) return;
@@ -176,14 +174,11 @@ function setTime(e:Event){
         </g>
       </svg>
       <button class="time" :aria-expanded="open" :aria-label="'精确调时 '+time" title="精确调时" @click="open=!open">
-        <svg viewBox="0 0 142 52" fill="currentColor" aria-hidden="true">
+        <span v-if="!handwriting" class="editorial-time">{{ time }}</span>
+        <svg v-else viewBox="0 0 142 52" fill="currentColor" aria-hidden="true">
           <g v-for="(d,i) in digits" :key="i" :transform="'translate('+([4,35,81,112][i])+' 4)'"
              stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
-            <path v-if="handwriting" :d="pen[d]" stroke-width="3.1"/>
-            <template v-else>
-              <path v-for="(path,j) in strokes" :key="j" :d="path" stroke-width="4"
-                :opacity="numerals[d]!.includes(String(j))?1:.04"/>
-            </template>
+            <path :d="pen[d]" stroke-width="3.1"/>
           </g>
           <circle cx="71" cy="18" r="2.5"/><circle cx="71" cy="34" r="2.5"/>
         </svg>
@@ -212,47 +207,56 @@ function setTime(e:Event){
 </template>
 
 <style scoped>
-.sun-clock { position:fixed; top:var(--dock-y); right:var(--hud-gap); width:var(--dock-right-width); z-index:4; font-variant-numeric:tabular-nums; }
+.sun-clock { position:fixed; top:calc(var(--hud-gap) - 4px); right:var(--hud-gap); width:var(--dock-right-width); z-index:4; font-variant-numeric:tabular-nums; }
 .face {
-  --index:#b8430e; --mist:236 248 252; color:#082131;
+  --index:#c25934; --mist:251 248 242; color:#332a24;
   position:relative; height:var(--clock-h); isolation:isolate;
 }
 .face.dark:not([data-light]),.face[data-light="low"] {
-  --index:#ffbb67; --mist:5 19 34; color:#f7fcff;
+  --index:#e88c5d; --mist:28 24 22; color:#fbf7f2;
+}
+.editorial-time {
+  font-family: Georgia, "Times New Roman", "Songti SC", serif;
+  font-style: italic;
+  font-weight: 700;
+  font-size: 32px;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  display: block;
 }
 /* Feather the backing to zero before its bounds, including over bright sky. */
 .face::before {
   content:''; position:absolute; inset:-8% -7%; z-index:-1; pointer-events:none;
-  background:rgb(var(--mist) / .50); backdrop-filter:blur(5px);
-  mask-image:radial-gradient(ellipse 50% 50% at 50% 50%,black 40%,#000e 71%,transparent);
+  background:rgb(var(--mist) / .46); backdrop-filter:blur(5px);
+  mask-image:radial-gradient(ellipse 50% 50% at 50% 50%,black 38%,#000d 68%,transparent);
 }
 .face:not(.rounded)::before {
   mask-image:radial-gradient(ellipse 46% 48% at 50% 36%,black 30%,transparent),
     radial-gradient(ellipse 50% 29% at 50% 73%,black 48%,transparent);
 }
-.face svg { filter:drop-shadow(0 0 1.5px rgb(var(--mist) / .94)); }
-.app-shell:has(.smooth-render) .face::before {backdrop-filter:none;background:rgb(var(--mist) / .57)}
+.face svg { filter:drop-shadow(0 0 1.5px rgb(var(--mist) / .9)); }
+.app-shell:has(.smooth-render) .face::before {backdrop-filter:none;background:rgb(var(--mist) / .52)}
 .app-shell:has(.smooth-render) .face svg {filter:none}
-.rounded .time { top:19%; height:39%; }
+.rounded .time { top:22%; height:36%; }
 button,input { color:inherit; border:0; background:none; padding:0; font:inherit; cursor:pointer; }
 .dial { position:absolute; width:100%; height:100%; left:0; top:0; cursor:grab; touch-action:none; }
 .dial text {
-  stroke:rgb(var(--mist) / .65); stroke-width:1.7px;
+  stroke:rgb(var(--mist) / .65); stroke-width:1.6px;
   stroke-linejoin:round; paint-order:stroke fill;
 }
 .dial:active { cursor:grabbing; }
 .dial:focus-visible { outline:2px solid var(--index); outline-offset:-3px; }
-.time { position:absolute; top:8%; left:50%; transform:translateX(-50%); height:44%; }
+.time { position:absolute; top:10%; left:50%; transform:translateX(-50%); height:42%; display:grid; place-items:center; }
 .time svg { height:100%; display:block; }
 .weather,.edit { position:absolute; top:10%; }
-.weather { left:6%; pointer-events:none; }
-.edit { right:4%; top:6%; display:grid; place-items:center; width:25px; height:25px; opacity:.9; border-radius:50%; }
+.weather { left:6%; pointer-events:none; opacity:.75; }
+.edit { right:4%; top:6%; display:grid; place-items:center; width:25px; height:25px; opacity:.78; border-radius:50%; }
 .edit:hover,.time:hover { opacity:1; color:var(--index); }
-.options { margin-top:7px; background:#102339fa; display:grid; gap:12px; padding:14px; font-size:12px; }
+.options { margin-top:7px; background:var(--hud-bg-elevated); color:var(--hud-text); display:grid; gap:10px; padding:14px; font-size:12px; }
 header,.presets { display:flex; align-items:center; justify-content:space-between; gap:6px; }
-input { color-scheme:dark; background:#06182b; border-radius:6px; padding:5px 6px; font-size:15px; }
-.presets button { padding:7px 0; flex:1; font-size:12px; border:1px solid #839eb341; background:#ffffff08; border-radius:7px; }
-.presets button:hover { background:#21415a; }
-.presets [aria-pressed=true] { color:#86f6e2; background:#1d484d; border-color:#348776; }
-small { color:#b0c5d5; font-size:11px; }
+input { color-scheme:light; background:var(--hud-bg-soft); border:1px solid var(--hud-border-subtle); border-radius:8px; padding:4px 8px; font-size:14px; color:var(--hud-text); }
+.presets button { padding:6px 0; flex:1; font-size:12px; font-weight:600; border:1px solid var(--hud-border-subtle); background:rgba(255,253,249,.8); border-radius:8px; color:var(--hud-text-muted); }
+.presets button:hover { background:#fffdfb; color:var(--hud-text); }
+.presets [aria-pressed=true] { color:#fffdf9; background:var(--accent-terracotta); border-color:var(--accent-terracotta); }
+small { color:var(--hud-text-dim); font-size:11px; }
 </style>

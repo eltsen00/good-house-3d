@@ -9,47 +9,204 @@ const store = useHouseStore();
 </script>
 
 <template>
-  <header class="hud-top-bar hud-surface hud-interactive">
-    <div class="hud-brand">
-      <span class="logo"><HudIcon name="brand" :size="24" /></span>
-      <h1>好房子<span>三维数字孪生系统</span></h1>
-    </div>
-    <nav aria-label="演示功能模块切换">
-      <button v-for="tab in DEMO_TABS" :key="tab.id" type="button"
-        :aria-pressed="store.activeTab===tab.id" class="theme"
-        @click="store.setActiveTab(tab.id); $emit('tab')">
-        <HudIcon :name="tab.id" :size="17"/>{{ tab.label }}
-        <span v-if="tab.id==='safety' && store.hasActiveAlert" class="hud-tab-dot"/>
-      </button>
-    </nav>
-    <div class="metrics">
-      <span class="score">综合 <strong>{{ store.overallScore }}</strong></span>
-      <span class="fps"><span class="hud-status-dot" :class="{'is-alert':store.hasActiveAlert}"/>
-        {{ store.fps>0? store.fps.toFixed(1)+' FPS':'加载中' }}</span>
-      <button class="focus" :title="focusMode?'显示面板':'隐藏两侧面板'" :aria-pressed="focusMode" @click="$emit('focus')">
-        <HudIcon :name="focusMode?'show':'hide'" :size="16"/>{{ focusMode?'还原':'专注' }}
-      </button>
-    </div>
+  <!-- Top-left floating brand pill -->
+  <header class="brand-pill hud-surface hud-interactive">
+    <span class="brand-badge" aria-hidden="true">
+      <HudIcon name="brand" :size="20" />
+    </span>
+    <h1 class="brand-title">
+      好房子<span class="brand-sep" aria-hidden="true" /><span class="brand-sub">三维数字孪生</span>
+    </h1>
   </header>
+
+  <!-- Left vertical floating navigation rail -->
+  <nav
+    v-show="!focusMode"
+    class="nav-rail hud-surface hud-interactive"
+    aria-label="演示功能模块切换"
+  >
+    <button
+      v-for="tab in DEMO_TABS"
+      :key="tab.id"
+      type="button"
+      class="nav-rail-btn"
+      :class="{ 'is-active': store.activeTab === tab.id }"
+      :aria-pressed="store.activeTab === tab.id"
+      @click="store.setActiveTab(tab.id); $emit('tab')"
+    >
+      <HudIcon :name="tab.id" :size="18" />
+      <span>{{ tab.label }}</span>
+      <span v-if="tab.id === 'safety' && store.hasActiveAlert" class="hud-tab-dot" />
+    </button>
+  </nav>
+
+  <!-- Floating focus-mode toggle pill -->
+  <button
+    type="button"
+    class="focus-pill hud-surface hud-interactive"
+    :class="{ 'is-focused': focusMode }"
+    :title="focusMode ? '还原两侧面板' : '隐藏面板专注浏览三维别墅'"
+    :aria-pressed="focusMode"
+    @click="$emit('focus')"
+  >
+    <HudIcon :name="focusMode ? 'show' : 'hide'" :size="15" />
+    <span>{{ focusMode ? '还原界面' : '专注模式' }}</span>
+  </button>
 </template>
 
 <style scoped>
-.hud-top-bar { height:54px; width:auto; left:var(--hud-gap); right:var(--hud-gap); transform:none; display:grid; grid-template-columns:1fr auto 1fr; padding:0 13px; }
-.logo { border-radius:9px; width:34px; height:34px; display:grid; place-items:center; color:#0d3638; background:linear-gradient(140deg,#97f7de,#46c4bc); }
-h1 { font-size:17px; font-weight:720; letter-spacing:.06em; white-space:nowrap; margin:0; }
-h1 span { font-weight:450; font-size:12px; margin-left:10px; color:#bad0df; letter-spacing:.06em; }
-nav,.metrics,button,.fps,.score { display:flex; align-items:center; }
-button { background:none; color:#becfdc; cursor:pointer; border:0; border-radius:9px; gap:7px; height:36px; font-weight:600; font-size:13px; justify-content:center; }
-button:hover { color:white; background:#ffffff0d; }
-nav { gap:4px; }
-.theme { position:relative; min-width:clamp(76px,6.5vw,102px); }
-.theme[aria-pressed=true] { background:#5ae3ca20; color:#8ff5dc; box-shadow:inset 0 0 0 1px #60e3d43d; }
-.metrics { justify-self:end; gap:14px; font-size:12px; color:#bbcedd; font-variant-numeric:tabular-nums; white-space:nowrap; }
-.score,.fps { gap:6px; }
-.fps { font-size:11px; min-width:64px; }
-.hud-status-dot { width:6px; height:6px; }
-.score strong { color:#e4f5ff; font-size:18px; }
-.focus { background:#ffffff0c; border:1px solid #ffffff1a; height:31px; font-size:12px; padding:0 10px; }
-@media(max-width:1050px){h1 span,.score {display:none} .theme{min-width:70px} }
-@media(max-width:820px){.fps,.theme svg,h1,.focus svg { display:none; } .theme { min-width:44px; } .hud-top-bar {padding:0 6px;} }
+.brand-pill {
+  position: fixed;
+  top: var(--hud-gap);
+  left: var(--hud-gap);
+  height: 50px;
+  padding: 6px 18px 6px 7px;
+  border-radius: var(--hud-pill);
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  z-index: 5;
+}
+
+.brand-badge {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--accent-terracotta);
+  color: #fffdf9;
+  box-shadow: 0 4px 12px rgba(184, 83, 47, 0.34);
+  flex-shrink: 0;
+}
+
+.brand-title {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--hud-text);
+  white-space: nowrap;
+}
+
+.brand-sep {
+  display: inline-block;
+  width: 1px;
+  height: 14px;
+  margin: 0 10px;
+  background: rgba(124, 98, 76, 0.24);
+}
+
+.brand-sub {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--hud-text-muted);
+  letter-spacing: 0.04em;
+}
+
+.nav-rail {
+  position: fixed;
+  top: var(--dock-y);
+  left: var(--hud-gap);
+  width: var(--rail-width);
+  padding: 7px 6px;
+  border-radius: var(--hud-pill);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  z-index: 4;
+}
+
+.nav-rail-btn {
+  position: relative;
+  width: 100%;
+  min-height: 54px;
+  padding: 6px 2px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--hud-text-muted);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.nav-rail-btn:hover {
+  color: var(--hud-text);
+  background: rgba(124, 98, 76, 0.09);
+}
+
+.nav-rail-btn.is-active {
+  background: var(--accent-terracotta);
+  color: #fffdf9;
+  box-shadow: 0 6px 16px rgba(184, 83, 47, 0.34);
+}
+
+.focus-pill {
+  position: fixed;
+  left: var(--hud-gap);
+  bottom: 224px;
+  height: 38px;
+  padding: 0 15px;
+  border-radius: var(--hud-pill);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--hud-text);
+  cursor: pointer;
+  z-index: 4;
+  transition: background 0.16s ease, color 0.16s ease, transform 0.14s ease;
+}
+
+.focus-pill:hover {
+  background: var(--hud-bg-elevated);
+  color: var(--accent-terracotta);
+  transform: translateY(-1px);
+}
+
+.focus-pill.is-focused {
+  top: var(--dock-y);
+  bottom: auto;
+  background: var(--accent-espresso);
+  border-color: var(--accent-espresso);
+  color: #fffdf9;
+}
+
+@media (max-width: 1500px) {
+  .brand-pill {
+    height: 46px;
+    padding: 5px 14px 5px 6px;
+  }
+  .brand-badge {
+    width: 34px;
+    height: 34px;
+  }
+  .nav-rail-btn {
+    min-height: 48px;
+    font-size: 10px;
+  }
+}
+
+@media (max-width: 910px) {
+  .brand-sub,
+  .brand-sep {
+    display: none;
+  }
+  .focus-pill {
+    bottom: 204px;
+  }
+}
 </style>

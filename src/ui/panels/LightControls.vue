@@ -48,14 +48,13 @@ function manual(key:string){
   </div>
 </template>
 <style scoped>
-.periods{display:flex;border-radius:9px;padding:3px;background:#091824}
-.periods button{flex:1;cursor:pointer;color:#98b6ca;background:none;border:0;font-size:12px;padding:5px;border-radius:7px;transition:color .18s,background .18s}
-
-.periods [aria-pressed=true]{background:#225158;color:#aaffed;box-shadow:inset 0 0 0 1px #6cdbcd75}
-.periods button:hover{color:white}
+.periods{display:flex;border-radius:10px;padding:3px;background:rgba(124,98,76,.1)}
+.periods button{flex:1;cursor:pointer;color:var(--hud-text-muted);background:none;border:0;font-size:12px;font-weight:600;padding:5px;border-radius:8px;transition:color .16s,background .16s,box-shadow .16s}
+.periods [aria-pressed=true]{background:#fffdfb;color:var(--accent-terracotta);box-shadow:0 2px 6px rgba(42,30,20,.1)}
+.periods button:hover{color:var(--hud-text)}
 .circuits{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
-.circuits button{cursor:pointer;border-radius:6px;border:1px solid #b1cde122;background:#183146;color:#c4d5e3;font-size:11px;padding:5px 0}
-.circuits [aria-pressed=true]{color:#ffdc93;background:#5d4325;border-color:#ac783e}
-.circuits button:hover{border-color:#86dfd4}
-small{color:#a4bcce;font-size:11px}
+.circuits button{cursor:pointer;border-radius:8px;border:1px solid rgba(124,98,76,.16);background:rgba(255,253,249,.82);color:var(--hud-text-muted);font-size:11px;font-weight:600;padding:5px 0;transition:all .14s ease}
+.circuits [aria-pressed=true]{color:var(--accent-peach-text);background:var(--accent-peach-bg);border-color:rgba(184,83,47,.46)}
+.circuits button:hover{border-color:var(--accent-terracotta);color:var(--hud-text)}
+small{color:var(--hud-text-dim);font-size:11px}
 </style>
