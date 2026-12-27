@@ -16,6 +16,8 @@ export class ClockBackdrop {
   private lastLight='';
   sample(gl:WebGL2RenderingContext, canvas:HTMLCanvasElement, time:number, camera:PerspectiveCamera, light:string) {
     const p=camera.position,q=camera.quaternion,a=this.pose;
+    // The clock's center moves when the user resizes it, even at a fixed camera pose.
+    light+='|'+(this.target?.dataset.clock??'');
     if(light!==this.lastLight || Math.abs(p.x-a[0]!)+Math.abs(p.y-a[1]!)+Math.abs(p.z-a[2]!)>.035 ||
        Math.abs(q.x-a[3]!)+Math.abs(q.y-a[4]!)+Math.abs(q.z-a[5]!)+Math.abs(q.w-a[6]!)>.009) {
       p.toArray(a);q.toArray(a,3);

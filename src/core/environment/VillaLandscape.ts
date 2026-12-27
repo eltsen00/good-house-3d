@@ -118,9 +118,14 @@ export class VillaLandscape implements FeatureModule {
     this.reset();
   }
 
-  update(_delta: number, state: HouseState): void {
+  get overcast(){return this.sky.storm.value;}
+
+  update(delta: number, state: HouseState): void {
+    const target=state.green?.raining?1:0;
+    const change=target-this.overcast;
+    this.sky.storm.value+=Math.sign(change)*Math.min(Math.abs(change),delta*.85);
     const hour = state.comfort.sunHour;
-    if (this.hour !== hour) this.setHour(hour);
+    if (this.hour !== hour || change) this.setHour(hour);
     const mode = state.smart.sceneMode;
     this.lamps.value = (1 - MathUtils.smoothstep(this.sky.day.value,.28,.95)) *
       (mode === 'sleep' || mode === 'away' ? .18 : 1);
@@ -135,10 +140,14 @@ export class VillaLandscape implements FeatureModule {
     this.sky.sun.set(direction.x, direction.y, direction.z);
     this.sky.day.value = day;
     this.sky.dusk.value = dusk;
-    this.mist.color.copy(this.night).lerp(this.day,day).lerp(this.sunset,dusk*.75);
+    const wet=this.overcast;
+    this.mist.color.copy(this.night).lerp(this.day,day).lerp(this.sunset,dusk*.75*(1-wet))
+      .multiplyScalar(1-.22*wet);
+    this.mist.near=30-20*wet;
+    this.mist.far=94-39*wet;
   }
 
-  reset(): void { this.hour = NaN; }
+  reset(): void { this.hour = NaN; this.sky.storm.value=0; }
 
   private groundShadows(): void {
     const stamp = document.createElement('canvas');

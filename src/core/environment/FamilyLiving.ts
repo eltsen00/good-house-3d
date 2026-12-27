@@ -221,8 +221,8 @@ export function familyLiving(root:Object3D,parent:Group,undo:Undo,devices?:Villa
   const studyLamp=readingFittings(parent,m,undo);
   const laundry=relocateLaundry(root,undo);
   blocks.push(new Box3(new Vector3(3.21,6.94,-4.695),new Vector3(3.505,9.72,-3.18)));
-  // Receiver at each landing, under the lintel. Shared emissive material.
-  for(const [x,y,z] of [[-.25,3.285,-.16],[-.25,6.605,-.16],[-.25,9.905,-.16],[-1.75,12.398,.032]] as const){
+  // The dining room already has the call button and indicator on 1F.
+  for(const [x,y,z] of [[-.25,6.605,-.16],[-.25,9.905,-.16],[-1.75,12.398,.032]] as const){
     p.disc(m.nut,x,y-.03,z,.114,.07);
     p.disc(m.brass,x,y-.098,z,.012,.106);
     p.add(m.brass,new CylinderGeometry(.037,.094,.103,24).translate(x,y-.184,z));

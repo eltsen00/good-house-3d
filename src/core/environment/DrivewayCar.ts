@@ -5,6 +5,7 @@ import {
 import type { Object3D } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { outdoorParking } from './EntryGrade';
 
 // Coordinates relative to the driveway car. X is forward, Y above paving.
 // Loft bodywork around the wheel openings and build the glazing on the
@@ -50,7 +51,8 @@ export function drivewayCar(house:Object3D,parent:Group) {
   if (!source?.visible) return ()=>{};
   const car = new Group();
   car.name = 'Core_DrivewayCar';
-  car.position.set(-5.97,.09+source.position.y,9.92);
+  car.position.set(outdoorParking.x,.09+source.position.y,outdoorParking.z);
+  car.rotation.y=outdoorParking.yaw;
   const batches = new Map<MeshStandardMaterial,BufferGeometry[]>();
   function finish(color:number,metalness:number,roughness:number) {
     const m=new MeshStandardMaterial({color,metalness,roughness,side:DoubleSide});

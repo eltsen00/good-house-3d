@@ -25,10 +25,11 @@ export function valleySky() {
   const tile = noiseTile();
   const sun = new Vector3();
   const day = { value: 1 };
+  const storm = { value: 0 };
   const dusk = { value: 0 };
   const shader = new ShaderMaterial({
     side: BackSide, depthWrite: false,
-    uniforms: { noiseMap: { value: tile }, sun: { value: sun }, day, dusk },
+    uniforms: { noiseMap: { value: tile }, sun: { value: sun }, day, dusk, storm },
     vertexShader: `
       varying vec3 dir;
       void main(){
@@ -39,7 +40,7 @@ export function valleySky() {
     fragmentShader: `
       varying vec3 dir;
       uniform vec3 sun;
-      uniform float day, dusk;
+      uniform float day, dusk, storm;
       uniform sampler2D noiseMap;
       float noise2(vec2 p) {
         vec2 f = fract(p);
@@ -78,12 +79,18 @@ export function valleySky() {
         float seed = texture2D(noiseMap,(floor(star)+.5)/256.,-8.).r;
         col += (1.-day)*(1.-dusk)*(1.-coverage)*step(.989,seed)*
           (1.-smoothstep(.03,.32,length(fract(star)-.5)))*smoothstep(.06,.36,h)*.8;
+        // Close the existing cloud layer over the sun and stars.
+        vec3 rainLight=mix(vec3(.019,.037,.077),vec3(.42,.53,.62),day);
+        rainLight*=1.26-.57*smoothstep(.30,.73,cloud)-.25*h;
+        col=mix(col,rainLight,storm);
+        horizon=mix(horizon,rainLight,storm);
         vec2 d = r.xz/max(.001,length(r.xz));
         float ridgeA = .016 + clouds(d*4.3+3.)*.152;
         float ridgeB = -.022 + clouds(d*6.+18.)*.132;
         float edge = max(.0008,fwidth(r.y));
         vec3 mountain = mix(vec3(.013,.026,.059),vec3(.202,.378,.488),day);
         mountain = mix(mountain,vec3(.24,.132,.20),dusk*.78);
+        mountain=mix(mountain,rainLight*.81,storm);
         vec3 farHill = mix(mountain,horizon,.36 + .26*noise2(d*19.));
         col = mix(farHill,col,smoothstep(ridgeA-edge,ridgeA+edge,r.y));
         vec3 hill = mountain*(.59+.33*noise2(d*24. + r.y*34.));
@@ -97,5 +104,5 @@ export function valleySky() {
   mesh.name = 'Core_ValleySky';
   mesh.frustumCulled = false;
   mesh.renderOrder = 1000;
-  return { mesh, sun, day, dusk, dispose() { tile.dispose(); mesh.geometry.dispose(); shader.dispose(); } };
+  return { mesh, sun, day, dusk, storm, dispose() { tile.dispose(); mesh.geometry.dispose(); shader.dispose(); } };
 }

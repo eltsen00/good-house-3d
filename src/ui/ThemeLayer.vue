@@ -6,7 +6,7 @@ import {bedrooms} from '@/store/lightingPolicy';
 import {lampOn,useVillaDevices} from '@/modules/interaction/VillaDevices';
 import {useHouseStore} from '@/store/useHouseStore';
 const store=useHouseStore(), d=useVillaDevices(), viewer=inject(mapViewer,()=>null);
-type Pin={text:string;x:number;y:number;color:string};
+type Pin={text:string;x:number;y:number;color:string;below:boolean};
 const pins=shallowRef<Pin[]>([]);
 const line=shallowRef('');
 let timer=0;
@@ -22,18 +22,18 @@ function sample(){
     vec.set(x,y,z).project(camera);
     return {x:Math.round((vec.x+1)*w/2),y:Math.round((1-vec.y)*h/2),visible:Math.abs(vec.z)<1};
   };
-  function add(text:string,x:number,y:number,z:number,color='#88edda'){
+  function add(text:string,x:number,y:number,z:number,color='#88edda',below=false){
     const pos=project(x,y,z);
-    if(!pos.visible||pos.x<margin||pos.x>w-margin||pos.y<130||pos.y>h-70)return;
+    if(!pos.visible||pos.x<margin||pos.x>w-margin||pos.y<130||pos.y>h-(below?120:70))return;
     if(next.some(p=>Math.abs(pos.x-p.x)<142&&Math.abs(pos.y-p.y)<54))return;
-    next.push({text,x:pos.x,y:pos.y,color});
+    next.push({text,x:pos.x,y:pos.y,color,below});
   }
   const loc=track(v.getMapPosition());
   const outside=!loc.room||loc.room.id==='yard'||loc.index===3;
   let path='';
   if(tab==='safety'){
     if(safety.fallDetected){
-      const person=v.modelRoot.getObjectByName('Character_Resident');
+      const person=v.modelRoot.getObjectByName('Safety_FallSosRings') ?? v.modelRoot.getObjectByName('Character_Resident');
       if(person) {
         const {x,y,z}=person.getWorldPosition(vec);
         add('客厅 · 跌倒',x,y+.53,z,'#ff8679');
@@ -41,7 +41,7 @@ function sample(){
     }
     if(safety.fireAlarmActive){
       const kitchen=safety.fireLocation==='kitchen';
-      add(kitchen?'厨房 · 火情':'客厅 · 火情',kitchen?-3.4:4.2,1.3,kitchen?-4.9:1.6,'#ff8679');
+      add(kitchen?'厨房 · 火情':'客厅 · 火情',kitchen?-3.586:4.35,kitchen?1.005:.49,kitchen?-5.215:1.58,'#ff8679',true);
     }
   }else if(tab==='comfort'){
     const idx=outside?0:loc.index;
@@ -105,7 +105,7 @@ onBeforeUnmount(()=>clearInterval(timer));
       <polyline :points="line" fill="none" stroke="#123e59" stroke-width="5" opacity=".57"/>
       <polyline :points="line" fill="none" stroke="#66e9ff" stroke-width="3" stroke-dasharray="9 10" class="flow"/>
     </svg>
-    <div v-for="(pin,i) in pins" :key="i" class="pin" :style="{transform:'translate3d('+pin.x+'px,'+pin.y+'px,0) translate(-50%,calc(-100% - 17px))','--tone':pin.color}">{{pin.text}}</div>
+    <div v-for="(pin,i) in pins" :key="i" class="pin" :class="{below:pin.below}" :style="{transform:'translate3d('+pin.x+'px,'+pin.y+'px,0) translate(-50%,calc(-100% - 17px))','--tone':pin.color}">{{pin.text}}</div>
   </div>
 </template>
 <style scoped>
@@ -114,6 +114,9 @@ onBeforeUnmount(()=>clearInterval(timer));
 .pin{position:absolute;left:0;top:0;will-change:transform;font:600 12px "PingFang SC","Microsoft YaHei",sans-serif;white-space:nowrap;background:rgba(255,253,249,.92);border:1.5px solid var(--tone);border-radius:999px;padding:4px 11px;color:#2e241d;box-shadow:0 4px 14px rgba(42,30,20,.16)}
 .pin:after,.pin:before{content:'';position:absolute;background:var(--tone);left:50%;width:1.5px;height:14px;top:100%}
 .pin:after{border-radius:50%;width:7px;height:7px;margin-left:-3.5px;top:calc(100% + 12px);box-shadow:0 0 0 3px rgba(255,253,249,.8)}
+.pin.below {translate:0 calc(100% + 34px)}
+.pin.below:before {top:auto;bottom:100%}
+.pin.below:after {top:-19px}
 .comfort .pin {background:rgba(255,253,249,.9)}
 .comfort .pin:after{box-shadow:0 0 0 5px color-mix(in srgb,var(--tone) 26%,transparent)}
 .flow{animation:run .72s linear infinite}

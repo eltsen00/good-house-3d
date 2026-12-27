@@ -2,6 +2,7 @@ import { createPinia } from 'pinia';
 import type { Pinia } from 'pinia';
 import { createApp, h } from 'vue';
 import { mapViewer } from './modules/interaction/villaFloors';
+import { useVillaDevices } from './modules/interaction/VillaDevices';
 import VillaInspector from './modules/interaction/VillaInspector.vue';
 import App from './App.vue';
 import { SceneStatusOverlay } from './core/SceneStatusOverlay';
@@ -106,8 +107,11 @@ async function mountScene(pinia: Pinia, map: { scene: HouseScene | null }): Prom
     if (name === 'resetAll') after(() => { scene?.sceneViewer?.requestReset(); });
   });
 
-  const handleExtinguishEvent = () => {
-    if (!store.safety.fireAlarmActive) return;
+  const villa = useVillaDevices(pinia);
+  const handleExtinguishEvent = (event: Event) => {
+    event.preventDefault();
+    if (!store.safety.fireAlarmActive || villa.sprinkling) return;
+    villa.sprinkling = true;
     if (scene) {
       scene.extinguishFire(() => {
         store.clearFireAlarm();

@@ -1,4 +1,4 @@
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
 import { lightLevel } from '../../store/lightingPolicy';
 import { useHouseStore } from '../../store/useHouseStore';
@@ -66,8 +66,10 @@ export const useVillaDevices = defineStore('villa-devices', () => {
   const manualAction = ref<'Walk' | 'Idle' | 'Run' | 'Jump'>();
   const meal=ref(false), muted=ref(false);
   const walking = ref(false);
+  const sprinkling = ref(false);
   const hint = ref('');
   house.$onAction(({name,args,after})=>{
+    if (name==='clearFireAlarm' || name==='resetSafety' || name==='resetAll') sprinkling.value=false;
     if(name==='restoreAutomatic') after(()=>{if(house.smart.sceneMode!=='emergency')lamps.value={};});
     if(name==='resetSmart'||(name==='applySceneMode'&&args[0]!=='emergency'))after(()=>{if(house.smart.sceneMode!=='emergency')resetRooms();});
     if(name==='resetAll')after(resetVilla);
@@ -84,6 +86,13 @@ export const useVillaDevices = defineStore('villa-devices', () => {
     blocked.value = {};
     open.value = {};
     hint.value = '';
+  }
+  const emergencyLinked = computed(() => house.smart.sceneMode === 'emergency' &&
+    !!open.value.Entry_Door && !blocked.value.Entry_Door);
+  function linkEmergency() {
+    blocked.value.Entry_Door = false;
+    open.value.Entry_Door = true;
+    house.applySceneMode('emergency');
   }
   function toggle(item: VillaItem) {
     const key = item.source;
@@ -112,5 +121,5 @@ export const useVillaDevices = defineStore('villa-devices', () => {
       case 'solar': house.toggleSolarEnabled(); break;
     }
   }
-  return { meal, muted, open, blocked, zone, occupiedBedroom, lamps, curtains, running, walking, manualAction, hint, toggle, resetRooms, resetVilla };
+  return { meal, muted, open, blocked, zone, occupiedBedroom, lamps, curtains, running, walking, manualAction, hint, toggle, resetRooms, resetVilla, emergencyLinked, linkEmergency, sprinkling };
 });

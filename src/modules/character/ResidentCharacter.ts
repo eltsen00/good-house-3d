@@ -78,7 +78,8 @@ export class ResidentCharacter implements FeatureModule {
         object.receiveShadow = true;
         const mat = object.material;
         if (mat instanceof THREE.MeshStandardMaterial && mat.map) {
-          if (object.name === 'Hair') mat.alphaToCoverage = true;
+          // Preserve the GLB's MASK cutoff for hair on the single-sample canvas.
+          if (object.name === 'Hair') mat.alphaToCoverage = false;
           if (object.name === 'Body' || object.name === 'Eyes') {
             // Approximate diffuse bounce using the skin albedo, without adding a scene light.
             mat.emissiveMap = mat.map;

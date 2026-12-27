@@ -26,7 +26,8 @@ export function woodland() {
   const restore: (()=>void)[] = [];
   const bark = new MeshLambertMaterial({map:barkTexture(),vertexColors:true});
   const leaves = new MeshLambertMaterial({
-    map:sprayTexture(),vertexColors:true,alphaTest:.33,alphaToCoverage:true,side:DoubleSide,
+    // Single-sample canvas. Keep surviving leaf pixels opaque against the fog.
+    map:sprayTexture(),vertexColors:true,alphaTest:.33,side:DoubleSide,
   });
   // Outdoors only the sun and hemisphere contribute. Keep the sun's real
   // shadow and use the same canopy normals on both sides of a spray.

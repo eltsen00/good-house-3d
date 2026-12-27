@@ -13,6 +13,8 @@ export function patioHeight(z:number){
   return sill+(forecourt-sill)*t;
 }
 export const driveHead=6.24, driveFoot=8.7;
+// Park on the west side of the flat apron, nose towards the street (+Z).
+export const outdoorParking={x:-6.95,z:10.86,yaw:-Math.PI/2};
 
 // The lawn continues behind the house at the original level. Lower the
 // driveway strip first, then meet the street on either side of the garden.
@@ -57,7 +59,13 @@ export function gradeSite(root:Object3D,proxy:Mesh,undo:Undo){
   const inv=proxy.matrixWorld.clone().invert(),pos=copy.getAttribute('position');
   for(let i=0;i<pos.count;i++){
     v.fromBufferAttribute(pos,i).applyMatrix4(proxy.matrixWorld);
-    if(v.z<13.43 && !(v.x< -3.5 && v.x> -8.5 && v.z>8.7 && v.z<11.2))continue;
+    if(v.z<13.43){
+      if(!(v.x< -3.5 && v.x> -8.5 && v.z>8.7 && v.z<11.2))continue;
+      // The original car faces +X and its centre is baked into the walk mesh.
+      const x=v.x+5.97,z=v.z-9.92;
+      v.x=outdoorParking.x-z;
+      v.z=outdoorParking.z+x;
+    }
     v.y-=drop;v.applyMatrix4(inv);
     pos.setXYZ(i,v.x,v.y,v.z);
   }

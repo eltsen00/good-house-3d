@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { useHouseStore } from '@/store/useHouseStore';
+import type { DemoTab } from '@/types/houseState';
 import { DEMO_TABS } from './labels';
 import HudIcon from './HudIcon.vue';
 
-defineProps<{ focusMode: boolean }>();
-defineEmits<{ focus: []; tab: [] }>();
+defineProps<{ focusMode: boolean; leftCollapsed: boolean }>();
+defineEmits<{ focus: []; tab: [id: DemoTab] }>();
 const store = useHouseStore();
 </script>
 
@@ -12,10 +13,16 @@ const store = useHouseStore();
   <!-- Top-left floating brand pill -->
   <header class="brand-pill hud-surface hud-interactive">
     <span class="brand-badge" aria-hidden="true">
-      <HudIcon name="brand" :size="20" />
+      <svg width="25" height="25" viewBox="0 0 32 32" fill="none">
+        <path
+          d="M2.8 14.1C8 14 12.4 4.4 17.3 5.6C21.7 6.6 21.8 12 29.1 12.3M7 16.8V22.3Q7 26.4 11.2 26.4H14V21Q14 18.1 16.7 18.1T19.4 21V26C23.5 25.7 25.2 23.9 25.2 20.1V16.3"
+          stroke="currentColor" stroke-width="2.65" stroke-linecap="round" stroke-linejoin="round"
+        />
+        <circle cx="24.9" cy="5.6" r="2.25" fill="#ffdb98" />
+      </svg>
     </span>
     <h1 class="brand-title">
-      好房子<span class="brand-sep" aria-hidden="true" /><span class="brand-sub">三维数字孪生</span>
+      好房子<span class="brand-sep" aria-hidden="true" /><span class="brand-sub">三维可视化系统</span>
     </h1>
   </header>
 
@@ -30,9 +37,10 @@ const store = useHouseStore();
       :key="tab.id"
       type="button"
       class="nav-rail-btn"
-      :class="{ 'is-active': store.activeTab === tab.id }"
-      :aria-pressed="store.activeTab === tab.id"
-      @click="store.setActiveTab(tab.id); $emit('tab')"
+      :class="{ 'is-active': !leftCollapsed && store.activeTab === tab.id }"
+      aria-controls="left-control-dock"
+      :aria-expanded="!leftCollapsed && store.activeTab === tab.id"
+      @click="$emit('tab', tab.id)"
     >
       <HudIcon :name="tab.id" :size="18" />
       <span>{{ tab.label }}</span>

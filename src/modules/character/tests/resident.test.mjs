@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createPinia } from 'pinia';
-import { AnimationClip, Group, Scene } from 'three';
+import { AnimationClip, Group, MeshStandardMaterial, Scene, SkinnedMesh, Texture } from 'three';
 import { createServer } from 'vite';
 
 const server = await createServer({
@@ -15,16 +15,28 @@ after(() => server.close());
 const { ResidentCharacter } = await server.ssrLoadModule('/src/modules/character/ResidentCharacter.ts');
 const { useHouseStore } = await server.ssrLoadModule('/src/store/useHouseStore.ts');
 
-function fixture(t, extra = []) {
+function fixture(t, extra = [], mesh) {
   const store = useHouseStore(createPinia());
   const root = new Group();
   root.name = 'Character_Resident';
+  if (mesh) root.add(mesh);
   const animations = ['Idle', 'Walk', 'Wave', 'Fall', ...extra].map(name => new AnimationClip(name, 1, []));
   const resident = new ResidentCharacter({ root, animations, dispose() {} });
   resident.init(new Scene(), new Group());
   t.after(() => resident.dispose());
   return { store, resident, tick: seconds => resident.update(seconds, store.$state) };
 }
+
+test('hair keeps its cutout without leaking page color through the single-sample canvas', t => {
+  const mat = new MeshStandardMaterial({ map:new Texture(), alphaTest:.38, alphaToCoverage:true });
+  const hair = new SkinnedMesh(undefined,mat);
+  hair.name = 'Hair';
+  t.after(()=>{hair.geometry.dispose();mat.map.dispose();mat.dispose();});
+  fixture(t, [], hair);
+  assert.equal(mat.alphaTest,.38);
+  assert.equal(mat.alphaToCoverage,false);
+  assert.equal(mat.transparent,false);
+});
 
 test('each home greeting finishes in Idle and can be replayed without a reset', t => {
   const { store, resident, tick } = fixture(t);

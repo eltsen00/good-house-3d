@@ -103,6 +103,50 @@ test('third person follows the capsule, keeps movement speed and restores first 
   walk.dispose();
 });
 
+test('villa follow camera crosses both flights and landings without snapping shoulders', async () => {
+  const { ThirdPersonRig } = await server.ssrLoadModule('/src/core/navigation/ThirdPersonRig.ts');
+  const { stairAt } = await server.ssrLoadModule('/src/core/navigation/VillaStairs.ts');
+  const camera = new PerspectiveCamera();
+  const body = { start: new Vector3(), radius: .25 };
+  for (const hz of [30, 60, 120]) {
+    for (const dir of [-1, 1]) {
+      const rig = new ThirdPersonRig({ overlaps: () => false }, body, 0, true);
+      const previous = new Vector3();
+      let crossings = 0;
+      for (let i = 0; i <= 4 * hz; i++) {
+        const z = (dir < 0 ? -.3 : -4.3) + dir * i / hz;
+        const progress = (z - (dir < 0 ? -1.1 : -3.773)) * dir / 2.673;
+        const y = (dir < 0 ? .054 : 1.854) + 1.8 * Math.max(0, Math.min(1, progress));
+        body.start.set(dir < 0 ? -1.764 : -.636, y + body.radius, z);
+        const flight = stairAt(body.start, body.radius);
+        if (flight !== rig.flight) crossings++;
+        rig.flight = flight;
+        rig.update(camera, body, dir < 0 ? 0 : Math.PI, -.22, 1 / hz);
+        near(rig.eye.y, y + 1.6);
+        if (i) assert.ok(camera.position.distanceTo(previous) < 2 / hz);
+        previous.copy(camera.position);
+      }
+      assert.equal(crossings, 2);
+    }
+  }
+});
+
+test('a close wall does not quantize slow camera movement into probe-sized jumps', () => {
+  const root = fixture();
+  block(root, [4, 3, .01], [0, 1.5, 1.8]);
+  const { walk, camera, enter, key } = harness(root);
+  enter(new Vector3());
+  walk.setThirdPerson(true);
+  key('KeyW');
+  for (let i = 0; i < 50; i++) {
+    const before = camera.position.z;
+    walk.update(1 / 120);
+    assert.ok(Math.abs(camera.position.z - before) < .015);
+    assert.ok(camera.position.z < 1.67);
+  }
+  walk.dispose();
+});
+
 test('follow camera retracts at a thin wall and responds to a moving door even while idle', async () => {
   const { DoorBarrier } = await server.ssrLoadModule('/src/core/navigation/DoorBarrier.ts');
   const root = fixture();

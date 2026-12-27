@@ -42,7 +42,7 @@
   --dock-left-x: calc(var(--hud-gap) + var(--rail-width) + 12px);
   --dock-left-width: 268px;
   --dock-right-width: 264px;
-  --clock-h: 112px;
+  --clock-base-w: 288px;
   --dock-y: 80px;
   --data-y: 142px;
 
@@ -60,7 +60,7 @@
     --dock-left-x: calc(var(--hud-gap) + var(--rail-width) + 10px);
     --dock-left-width: 252px;
     --dock-right-width: 248px;
-    --clock-h: 102px;
+    --clock-base-w: 268px;
     --dock-y: 74px;
   }
 }
@@ -137,6 +137,9 @@ body,
 
 /* Global HUD Overlay: pointer-events none globally, auto only on interactive surfaces */
 .hud-overlay {
+  /* Keep the original dial and handwriting proportions independent of the data dock. */
+  --clock-w: min(94vw, calc(var(--clock-base-w) * var(--clock-scale, 1)));
+  --clock-h: calc(var(--clock-w) * 132 / 268);
   position: fixed;
   inset: 0;
   z-index: 10;
@@ -203,11 +206,12 @@ body,
   top: var(--hud-gap);
   left: 50%;
   transform: translateX(-50%);
-  width: min(460px, calc(100vw - 540px));
-  padding: 12px 15px;
+  pointer-events: none;
+  width: min(360px, max(240px, calc(100vw - 2 * (var(--clock-w) + var(--hud-gap) + 8px))));
+  padding: 9px 14px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 4px;
   z-index: 6;
   border: 1px solid rgba(207, 66, 52, 0.45);
   background: rgba(255, 245, 243, 0.95);
@@ -280,11 +284,6 @@ body,
 
 .hud-dock-collapsed-btn:hover {
   background: var(--hud-bg-elevated);
-}
-
-.hud-dock-collapsed-btn.is-left {
-  left: var(--dock-left-x);
-  top: var(--dock-y);
 }
 
 .hud-dock-collapsed-btn.is-right {
@@ -983,9 +982,6 @@ body,
   }
   .hud-bottom-bar > svg {
     display: none;
-  }
-  .hud-alert-popup {
-    width: min(400px, calc(100vw - 380px));
   }
 }
 

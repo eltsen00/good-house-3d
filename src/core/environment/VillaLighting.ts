@@ -4,7 +4,7 @@ import { BoxGeometry, BackSide, DoubleSide, Box3, CylinderGeometry, Group, MathU
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Object3D, Scene } from 'three';
 import type { FeatureModule, HouseState } from '../../types/houseState';
-import { bathCeilings, bedroomEmitters, bedroomLightKey, fixedEmitters } from '../../modules/character/FixtureLayout';
+import { bathCeilings, bedroomEmitters, bedroomLightKey, fixedEmitters, prepStrip } from '../../modules/character/FixtureLayout';
 import { fixtureDispatch, sampleFitting } from './FixtureLight';
 import { daylightAt } from '../../modules/character/VillaDaylight';
 import type { VillaDevices } from '../../modules/interaction/VillaDevices';
@@ -73,6 +73,36 @@ const localLighting = /* glsl */ `
 
   float downlight(vec3 p, vec3 n, vec3 lamp) {
     return fixtureLight(p,n,lamp,vec3(0.,1.,0.));
+  }
+
+  // The baked distance field includes the former cupboards in this open
+  // recess. Integrate the diffuser along its length without tracing through
+  // that stale volume. Main lights and screen-space contacts still cast shadows.
+  float prepLight(vec3 p, vec3 n) {
+    vec3 delta = vec3(${prepStrip.centre.join(',')}) - p;
+    delta.y -= .008;
+    float edge = 1.-smoothstep(.80,1.44,abs(delta.z));
+    edge *= 1.-smoothstep(-6.36,-5.94,p.x);
+    // Let the spill fade down the wall beyond the two ends of the worktop.
+    edge *= smoothstep(.52,.94,p.y);
+    if (edge<=0. || delta.y<=0.) return 0.;
+    bool onCounter = abs(p.y-.946)<.004 && n.y>.9;
+    float energy = 0.;
+    for (int i=0; i<7; ++i) {
+      vec3 ray = delta;
+      ray.z += (float(i) - 3.) * (${prepStrip.length} / 7.);
+      float d2 = dot(ray,ray);
+      float transmission = 1.;
+      if (onCounter) {
+        // Project each sample through the current jars and stack of plates.
+        vec2 jars = p.xz + ray.xz * (.11 / ray.y);
+        float jar = min(distance(jars,vec2(-6.738,-2.09)),distance(jars,vec2(-6.738,-1.864)));
+        float plate = distance(p.xz + ray.xz * (.06 / ray.y),vec2(-6.66,-3.203));
+        transmission = smoothstep(.061,.096,jar) * smoothstep(.103,.155,plate);
+      }
+      energy += transmission * max(dot(n,ray),0.) * ray.y / ((.005+d2)*(.16+d2));
+    }
+    return .116 * energy * edge;
   }
 
   // Evaluate the two bracketing downlights on each gallery.
@@ -173,12 +203,9 @@ const indirect = /* glsl */ `
     // The range hood has its own switched emitter. Only the cabinet strip
     // follows the kitchen circuit.
     float taskPower = roomPower.z<0. ? villaLevels.z*(1.-smoothstep(.06,.52,day)) : roomPower.z;
-    if (taskPower>0. && p.y>.52 && p.y<1.64 && p.x< -5.94 && p.z> -3.95 && p.z< -1.08) {
-      vec3 rail = vec3(-6.698,1.57,clamp(p.z,-3.29,-1.77));
-      float wash = downlight(p,n,rail)*(1.-smoothstep(-6.56,-5.94,p.x))*.72;
-      wash *= 1.-smoothstep(.05,.66,abs(p.z-rail.z));
+    if (taskPower>0. && p.y>.52 && p.y<1.64 && p.x< -5.94 && p.z< -1.) {
       reflectedLight.directDiffuse += diffuseColor.rgb*(1.-metalnessFactor)*
-        vec3(1.,.79,.51)*wash*taskPower*visibility;
+        vec3(1.,.79,.51)*prepLight(p,n)*taskPower*visibility;
     }
     if (upperPower>0. && p.x< -1.28 && p.z>.21 && p.z<5.8 && p.y<3.3) {
       float depth = clamp(p.z,1.68,4.43);

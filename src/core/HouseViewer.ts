@@ -19,6 +19,7 @@ import type { DoorBarrier } from './navigation/DoorBarrier';
 import { WalkController } from './navigation/WalkController';
 import { WALK_DIMENSIONS } from './navigation/WalkCollisionWorld';
 import { installCanvasInputPolicy } from './CanvasInputPolicy';
+import type { VillaLandscape } from './environment/VillaLandscape';
 import type { BathroomMirrors } from './environment/BathroomMirrors';
 import { ContactShadows } from './environment/ContactShadows';
 import { FacadeGlass } from './environment/FacadeGlass';
@@ -520,7 +521,7 @@ export class HouseViewer {
       switch:[[2.04,1.42,.52],[2.32,1.23,-.51]],
       fireKitchen:[[-5.15,1.88,-1.75],[-3.30,1.12,-4.65]],
       fireLiving:[[1.55,2.05,4.35],[3.65,0.95,1.65]],
-      fall:[[4.05,2.15,3.85],[1.65,0.48,1.75]]
+      fall:[[3.95,2.55,4.35],[1.65,0.27,1.4]]
     } as const;
     this.clearSnapshot();
     this.leaveWalk();
@@ -891,6 +892,10 @@ export class HouseViewer {
         probe?.beginDraw(trace);
       }
       mark=performance.now();
+      // Preserve the daylight intensity and cached shadows across the weather transition.
+      const clearSun=this.sun.intensity;
+      const weather=this.modules.get('villa-landscape') as VillaLandscape|undefined;
+      if(weather)this.sun.intensity*=1-.85*weather.overcast;
       try {
         if (lighting) this.glass?.render(this.renderer,this.scene,this.camera,lighting.comfort.sunHour,lighting.smart.sceneMode);
         if (trace) trace.glass=+(performance.now()-mark).toFixed(2);
@@ -899,6 +904,7 @@ export class HouseViewer {
           this.contacts.render(this.renderer, this.scene, this.camera,true,recovering);
         } else this.renderer.render(this.scene, this.camera);
       } finally {
+        this.sun.intensity=clearSun;
         if(trace) probe?.endDraw(trace);
       }
       if(trace) {
@@ -911,7 +917,7 @@ export class HouseViewer {
       if (!this.options.debug && !recovering && state) {
         const start=performance.now();
         this.clockBackdrop.sample(this.renderer.getContext() as WebGL2RenderingContext,this.canvas,time,this.camera,
-          state.comfort.sunHour+'|'+state.smart.sceneMode+'|'+state.smart.livingLightOn+'|'+(trace?.power??0)+'|'+this.width+'|'+this.height);
+          state.comfort.sunHour+'|'+state.smart.sceneMode+'|'+state.smart.livingLightOn+'|'+(trace?.power??0)+'|'+this.width+'|'+this.height+'|'+Math.round(weather?.overcast??0));
         if(trace)trace.clock=+(performance.now()-start).toFixed(2);
       }
       if (roomCut) this.switchRoom(roomCut);

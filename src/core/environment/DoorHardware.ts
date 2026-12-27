@@ -40,11 +40,16 @@ export function fitHardware(root:Object3D, group:Group, key:string, panel:Object
     face.finish();
   }
   if(entry){
-    // Glass and vertical trim were offset in front of the oak door.
-    for(const y of [.185,2.555])grip.box(bronze,[-.588,y,5.233],[.055,.028,1.056]);
-    for(let i=0;i<7;i++)grip.box(bronze,[-.572,1.37,4.723+i*.17],[.019,2.37,.013],.003);
-    pull(-.614,1.36,4.649,Math.PI/2,.64,.071);
-    pull(-.734,1.36,4.649,-Math.PI/2,.64,.071);
+    // This is a solid oak slab. The decorative overlay shares the fixed
+    // south-window reflection, which cannot follow the rotating door.
+    const overlay=group.getObjectByName('Entry_Door_Glass');
+    if(overlay) hide(overlay,undo);
+    const face=surface.max.x;
+    // Set the brass into the wood instead of leaving a gap behind the rails.
+    for(const y of [.185,2.555])grip.box(bronze,[face+.003,y,5.233],[.008,.015,1.036],.002);
+    for(let i=0;i<7;i++)grip.box(bronze,[face+.002,1.37,4.723+i*.17],[.006,2.36,.011],.002);
+    pull(face,1.36,4.649,Math.PI/2,.64,.071);
+    pull(surface.min.x,1.36,4.649,-Math.PI/2,.64,.071);
   }else if(balcony && trim){
     const pivot=new Box3().setFromObject(trim).getCenter(new Vector3());
     // Original pulls sat on air beside the stile. Centre on its 36 mm face.

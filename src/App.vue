@@ -2,6 +2,7 @@
 import MealCall from './ui/MealCall.vue';
 import { nextTick, provide, computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useHouseStore } from '@/store/useHouseStore';
+import type { DemoTab } from '@/types/houseState';
 import AlertLocationPopup from '@/ui/AlertLocationPopup.vue';
 import BottomCameraBar from '@/ui/BottomCameraBar.vue';
 import { useVillaDevices } from '@/modules/interaction/VillaDevices';
@@ -28,6 +29,7 @@ const EnergyTrendChart = defineAsyncComponent(
 const store = useHouseStore();
 const devices=useVillaDevices();
 const focusMode = ref(false);
+const clockScale = ref(1);
 const leftCollapsed = ref<boolean>(false);
 provide('leftVisible',computed(()=>!focusMode.value&&!leftCollapsed.value));
 const mapMetric=ref('temp');
@@ -111,6 +113,11 @@ function toggleLeft(): void {
   leftCollapsed.value = !leftCollapsed.value;
 }
 
+function selectModule(id: DemoTab): void {
+  if (store.activeTab === id) toggleLeft();
+  else store.setActiveTab(id);
+}
+
 function toggleRight(): void {
   rightCollapsed.value = !rightCollapsed.value;
 }
@@ -145,15 +152,15 @@ function toggleRight(): void {
     </div>
 
     <!-- Floating Digital Twin HUD Overlay (pointer-events: none; interactive cards opt in) -->
-    <div class="hud-overlay" @click="handleOverlayClick" @pointerup="releaseSlider">
+    <div class="hud-overlay" :style="{ '--clock-scale': clockScale }" @click="handleOverlayClick" @pointerup="releaseSlider">
       <ThemeLayer v-if="!focusMode"/>
-      <TopStatusBar :focus-mode="focusMode" @focus="focusMode=!focusMode" @tab="focusMode=false;leftCollapsed=false"/>
-      <SunClock/>
+      <TopStatusBar :focus-mode="focusMode" :left-collapsed="leftCollapsed"
+        @focus="focusMode=!focusMode" @tab="selectModule"/>
+      <SunClock @scale-change="clockScale = $event"/>
 
       <AlertLocationPopup />
 
-      <LeftControlDock v-show="!focusMode"
-        :collapsed="leftCollapsed"
+      <LeftControlDock v-show="!focusMode && !leftCollapsed"
         @toggle="toggleLeft"
       />
 

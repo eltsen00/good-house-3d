@@ -84,6 +84,34 @@ test('the central glazing seam and empty doorway keep the window action within r
   assert.equal(doors.opening(ray,2.3),undefined);
 });
 
+test('entry trim follows the solid door without reflecting the fixed facade during the swing', t=>{
+  const root=new Group(), oak=new MeshStandardMaterial(), glass=new MeshStandardMaterial({transparent:true});
+  const slab=new Mesh(new BoxGeometry(.12,2.55,1.34),oak);
+  slab.name='Entry_Door';
+  slab.position.set(-.674,1.36,5.23);
+  const pane=new Mesh(new BoxGeometry(.036,1.52,.72),glass);
+  pane.name='Entry_Door_Glass';
+  pane.position.set(-.599,1.69,5.23);
+  const trim=new Mesh(new BoxGeometry(.01,.01,.01),oak);
+  trim.name='Entry_Detail';
+  root.add(slab,pane,trim);
+  const doors=new VillaDoors({open:{Entry_Door:false}},{installDoors(){}});
+  doors.init(new Scene(),root);
+  t.after(()=>{for(const mesh of [slab,pane,trim])mesh.geometry.dispose();oak.dispose();glass.dispose();});
+  const pull=root.getObjectByName('Pull_Entry_Door');
+  for(let i=0;i<=8;i++){
+    assert.equal(pane.visible,false);
+    assert.equal(glass.visible,true);
+    assert.equal(pull.parent,slab.parent);
+    assert.equal(slab.visible,true);
+    doors.update(.1);
+  }
+  assert.equal(doors.leaves[0].progress,0);
+  doors.dispose();
+  assert.equal(pane.visible,true);
+  assert.equal(pane.parent,root);
+});
+
 test('sliding leaves replace their baked obstacle, retain floor and block both sides after closing', t=>{
   const { devices, run, world, bedroom } = fixture(t);
   const opening = body(-3.15,3.652,-.41);

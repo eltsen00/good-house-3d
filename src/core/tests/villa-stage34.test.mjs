@@ -53,6 +53,34 @@ test('dusk has a dead band, evening switches to guidance at 23:00 and stays dim 
   assert.equal(power('hall1'),0);
 });
 
+test('combined safety response keeps the other alert active and clears sprinkler progress on reset',()=>{
+  const {store,d}=setup();
+  store.triggerFire('kitchen');
+  store.triggerFallDetection();
+  store.triggerEmergencyCall(0);
+  d.linkEmergency();
+  assert.equal(d.emergencyLinked,true);
+  assert.equal(d.open.Entry_Door,true);
+  assert.equal(store.character.currentAction,'Fall');
+  d.sprinkling=true;
+  store.setActiveTab('overview');
+  store.setActiveTab('safety');
+  assert.equal(d.sprinkling,true);
+  store.clearFireAlarm();
+  assert.equal(d.sprinkling,false);
+  assert.equal(store.safety.emergencyCallStatus,'dispatched');
+  assert.equal(store.safety.fallDetected,true);
+  assert.equal(d.emergencyLinked,true);
+  store.clearFallDetection();
+  assert.equal(store.hasActiveAlert,false);
+  assert.equal(d.emergencyLinked,false);
+  store.triggerFire('living');
+  d.sprinkling=true;
+  store.resetSafety();
+  assert.equal(d.sprinkling,false);
+  assert.equal(store.hasActiveAlert,false);
+});
+
 test('wall control, room overrides, emergency restore, independent scenario reset',()=>{
   const {store,power,d}=setup();
   const wall=byNode.get('Living_Wall_Switch');

@@ -6,6 +6,18 @@ import { ringScale, ringDragMinutes } from './clockDial';
 import HudIcon from './HudIcon.vue';
 
 const store=useHouseStore();
+const emit=defineEmits<{scaleChange:[factor:number]}>();
+const scaleKey='villa-clock-size';
+const scale=ref(100);
+const minScale=70, maxScale=150;
+watch(scale, value=>emit('scaleChange',value/100));
+function saveScale(){
+  try { localStorage.setItem(scaleKey,String(scale.value)); } catch { /* Private mode */ }
+}
+function resetScale(){
+  scale.value=100;
+  saveScale();
+}
 const styles=['直尺','弧盘'];
 const variant=ref(1);
 const handwriting=ref(true);
@@ -52,6 +64,8 @@ function outside(e:Event) {
 }
 onMounted(()=>{
   try {
+    const size=Number(localStorage.getItem(scaleKey));
+    if(size>=minScale && size<=maxScale && size%5===0) scale.value=size;
     const saved=localStorage.getItem(key);
     if (saved!==null) {
       variant.value=Number(saved[0]==='1');
@@ -131,7 +145,7 @@ function setTime(e:Event){
 <template>
   <section class="sun-clock hud-interactive" ref="root" aria-label="模拟时间"
     @keydown.esc="dismiss" @click.stop @pointerdown.stop @wheel.stop>
-    <div class="face" :class="{dark:night, rounded:variant}" data-clock>
+    <div class="face" :class="{dark:night, rounded:variant}" :data-clock="scale">
       <svg class="dial" role="slider" tabindex="0" :aria-valuenow="hour" :aria-valuetext="time"
         aria-valuemin="0" aria-valuemax="24" :aria-label="styles[variant]+'调时'"
         viewBox="0 0 264 120" preserveAspectRatio="none"
@@ -188,7 +202,7 @@ function setTime(e:Event){
           <circle cx="71" cy="18" r="2.5"/><circle cx="71" cy="34" r="2.5"/>
         </svg>
       </button>
-      <HudIcon class="weather" :name="night?'moon':'sun'" :size="17"/>
+      <HudIcon class="weather" :name="store.green.raining?'rain':night?'moon':'sun'" :size="17"/>
       <button class="edit" title="设置时间与表盘" aria-label="设置时间与表盘" :aria-expanded="open" @click="open=!open">
         <HudIcon name="adjust" :size="16"/>
       </button>
@@ -206,15 +220,24 @@ function setTime(e:Event){
         <button :aria-pressed="!handwriting" @click="handwriting=false">电子数字</button>
         <button :aria-pressed="handwriting" @click="handwriting=true">手写数字</button>
       </div>
+      <div class="size-control">
+        <header>
+          <label for="clock-size">时钟大小 <strong>{{ scale }}%</strong></label>
+          <button type="button" :disabled="scale===100" @click="resetScale">恢复默认</button>
+        </header>
+        <input id="clock-size" type="range" v-model.number="scale" aria-label="时钟大小"
+          :aria-valuetext="scale+'%'" :min="minScale" :max="maxScale" step="5"
+          @pointerup.stop @change="saveScale">
+      </div>
       <small>拖动刻度调时 · 方向键微调 1 分钟</small>
     </div>
   </section>
 </template>
 
 <style scoped>
-.sun-clock { position:fixed; top:calc(var(--hud-gap) - 4px); right:var(--hud-gap); width:var(--dock-right-width); z-index:4; font-variant-numeric:tabular-nums; }
+.sun-clock { position:fixed; top:calc(var(--hud-gap) - 4px); right:var(--hud-gap); width:var(--clock-w); z-index:4; font-variant-numeric:tabular-nums; }
 .face {
-  --index:#b8430e; --mist:251 248 242; color:#2b231d;
+  --index:#b8430e; --mist:236 248 252; color:#082131;
   position:relative; height:var(--clock-h); isolation:isolate;
 }
 .face.dark:not([data-light]),.face[data-light="low"] {
@@ -245,10 +268,23 @@ button,input { color:inherit; border:0; background:none; padding:0; font:inherit
 .time { position:absolute; top:8%; left:50%; transform:translateX(-50%); height:44%; }
 .time svg { height:100%; display:block; }
 .weather,.edit { position:absolute; top:10%; }
-.weather { left:6%; pointer-events:none; }
-.edit { right:4%; top:6%; display:grid; place-items:center; width:25px; height:25px; opacity:.9; border-radius:50%; }
+.weather { left:6%; pointer-events:none; width:6.34%; height:auto; }
+.edit { right:4%; top:6%; display:grid; place-items:center; width:9.33%; aspect-ratio:1; opacity:.9; border-radius:50%; }
+.edit svg { width:64%; height:auto; }
 .edit:hover,.time:hover { opacity:1; color:var(--index); }
-.options { margin-top:7px; background:var(--hud-bg-elevated); color:var(--hud-text); display:grid; gap:10px; padding:14px; font-size:12px; }
+/* A stable panel keeps the slider under the pointer as the face grows. */
+.options {
+  --panel-top:calc(min(94vw, var(--clock-base-w) * 1.5) * 132 / 268 + 7px);
+  position:absolute; right:0; top:var(--panel-top); width:min(var(--dock-right-width),94vw);
+  max-height:calc(100dvh - var(--panel-top) - 2 * var(--hud-gap)); overflow-y:auto;
+  background:var(--hud-bg-elevated); color:var(--hud-text); display:grid; gap:10px; padding:14px; font-size:12px;
+}
+.size-control { border-top:1px solid var(--hud-border-subtle); padding-top:8px; }
+.size-control strong { margin-left:4px; color:var(--accent-terracotta); }
+.size-control button { color:var(--accent-terracotta); padding:3px 0; }
+.size-control button:hover:not(:disabled) { text-decoration:underline; }
+.size-control button:disabled { color:var(--hud-text-dim); cursor:default; }
+.size-control input { display:block; width:100%; height:22px; margin:3px 0 0; padding:0; accent-color:var(--accent-terracotta); }
 header,.presets { display:flex; align-items:center; justify-content:space-between; gap:6px; }
 input { color-scheme:light; background:var(--hud-bg-soft); border:1px solid var(--hud-border-subtle); border-radius:8px; padding:4px 8px; font-size:14px; color:var(--hud-text); }
 .presets button { padding:6px 0; flex:1; font-size:12px; font-weight:600; border:1px solid var(--hud-border-subtle); background:rgba(255,253,249,.8); border-radius:8px; color:var(--hud-text-muted); }

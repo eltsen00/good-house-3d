@@ -17,10 +17,6 @@ const titles: Record<DemoTab, string> = {
   smart: '智慧联动',
 };
 
-defineProps<{
-  collapsed: boolean;
-}>();
-
 const emit = defineEmits<{
   toggle: [];
 }>();
@@ -39,16 +35,7 @@ const activePanel = computed<Component>(() => panelMap[store.activeTab]);
 </script>
 
 <template>
-  <button
-    v-if="collapsed"
-    type="button"
-    class="hud-dock-collapsed-btn is-left hud-surface hud-interactive"
-    @click="emit('toggle')"
-  >
-    {{ titles[store.activeTab] }} ›
-  </button>
-
-  <aside v-else class="hud-dock-left hud-surface hud-interactive">
+  <aside id="left-control-dock" class="hud-dock-left hud-surface hud-interactive">
     <div class="hud-dock-header">
       <h2 class="hud-dock-title">
         {{ titles[store.activeTab] }}

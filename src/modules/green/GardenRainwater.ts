@@ -130,9 +130,9 @@ export class GardenRainwater implements FeatureModule {
     const active = state.green.rainwaterRecycleActive;
     const raining = state.green.raining;
     const minutes = deltaSeconds / 60 * (!raining && state.green.fastIrrigation ? 60 : 1);
-    if ((raining||active) && !this.wasActive && state.activeTab === 'green') this.onStart?.();
-    this.wasActive = raining||active;
-    if (active||raining) this.elapsedSeconds += deltaSeconds;
+    if (active && !this.wasActive && state.activeTab === 'green') this.onStart?.();
+    this.wasActive = active;
+    this.elapsedSeconds += deltaSeconds;
     const collected = raining ? this.rainfallLitresPerMinute * minutes : 0;
     const available = this.remainingLitres + collected;
     const requested = active ? model.designLitresPerMinute * minutes : 0;
@@ -149,7 +149,7 @@ export class GardenRainwater implements FeatureModule {
     green.irrigationRate=Number((delivered/minutes).toFixed(2));
     green.overflowRate=Number((spilled/minutes).toFixed(2));
     this.syncWater();
-    this.shower?.render(this.elapsedSeconds, collected > 0, spilled > 0);
+    this.shower?.render(this.elapsedSeconds, raining, spilled > 0, deltaSeconds);
     this.savedLitres += delivered;
     const displayLitres = Math.round(this.savedLitres * 100) / 100;
     if (state.green.waterSavedLiters !== displayLitres) state.green.waterSavedLiters = displayLitres;

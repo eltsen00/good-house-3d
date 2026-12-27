@@ -7,6 +7,9 @@ export const fixedEmitters = {
   kitchen: [-4.463, 3.114, -3.762],
 } as const;
 
+// Z-aligned diffuser under the three doors of the kitchen prep cabinet.
+export const prepStrip = { centre: [-6.698, 1.624, -2.53], length: 1.52 } as const;
+
 // The bath ceiling lights are separate from the switchable vanity strip.
 // Keep room selection bounds independent of the two measured disc centres.
 export const bathCeilings = [

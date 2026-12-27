@@ -1,7 +1,6 @@
 <script setup lang="ts">
 defineProps<{ name: string; size?: number }>();
 const paths: Record<string,string> = {
-  brand: 'M2 9 12 2l10 7v11H2z M6 20v-9l6-4 6 4v9 M10 20v-6h4v6',
   overview:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
   safety:'M12 2 3.5 5v6c0 5 4.8 9.5 8.5 11 3.7-1.5 8.5-6 8.5-11V5z M8.5 11.5l2.5 2.6 4.9-5',
   comfort:'M3 8h10a3 3 0 1 0-3-3 M2 12h17a2.5 2.5 0 1 0-2.5-2.5 M4 16h10a3 3 0 1 1-3 3',
@@ -17,6 +16,7 @@ const paths: Record<string,string> = {
   camera:'M3 7h4l2-3h6l2 3h4v13H3z M16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
   sun:'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5',
   moon:'M20.5 14A9 9 0 1 1 10 3a8.5 8.5 0 0 0 10.5 11Z',
+  rain:'M6 14a4 4 0 0 1-.7-7.94A6 6 0 0 1 16.6 7H18a3.5 3.5 0 1 1 0 7H6Z M8 17l-1 3m6-3-1.5 5M18 17l-1 3',
   clock:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M12 6v6l4 2',
   adjust:'M3 7h3m5 0h10M3 17h10m5 0h3M11 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0m7 10a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0',
 };

@@ -1,6 +1,6 @@
 import { BoxGeometry, CylinderGeometry, Mesh, MeshStandardMaterial } from 'three';
 import type { Group, Object3D } from 'three';
-import { bathCeilings, fixedEmitters } from '../../modules/character/FixtureLayout';
+import { bathCeilings, fixedEmitters, prepStrip } from '../../modules/character/FixtureLayout';
 import { hide, omitParts, Parts } from './InteriorParts';
 import type { Finish, Point, Undo } from './InteriorParts';
 
@@ -58,8 +58,9 @@ export function installFixtures(root: Object3D, parent: Group, undo: Undo) {
   const kitchen=linear('Light_Kitchen',kx,kz,3.218,3.32,2.55);
   const strip=root.getObjectByName('Light_Kitchen');
   if (strip instanceof Mesh && strip.material instanceof MeshStandardMaterial) {
-    kitchen.box(bronze,[-6.698,1.638,-2.53],[.062,.012,1.55],.003);
-    kitchen.box(strip.material,[-6.698,1.624,-2.53],[.04,.016,1.52],.003);
+    const [x,y,z] = prepStrip.centre;
+    kitchen.box(bronze,[x,y+.014,z],[.062,.012,prepStrip.length+.03],.003);
+    kitchen.box(strip.material,[x,y,z],[.04,.016,prepStrip.length],.003);
   }
   kitchen.finish();
   linear('Light_MultiFunction',.6,1.68,9.68,9.92,2.30).finish();

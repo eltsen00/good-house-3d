@@ -120,7 +120,7 @@ export class WalkController {
 
   setThirdPerson(on: boolean) {
     if (!this.walking || !!this.follow === on) return;
-    this.follow = on ? new ThirdPersonRig(this.world, this.capsule, this.yaw) : undefined;
+    this.follow = on ? new ThirdPersonRig(this.world, this.capsule, this.yaw, this.villaStairs) : undefined;
     if (on) {
       this.originalFov = this.camera.fov;
       this.camera.fov = Math.max(55, this.originalFov);

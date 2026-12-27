@@ -143,8 +143,9 @@ test('car stays inside the parking area, touches the paving and leaves original 
   assert.equal(source.visible,false);
   const bounds=new Box3().setFromObject(parent);
   assert.ok(Math.abs(bounds.min.y-.09)<.002);
-  assert.ok(bounds.min.x>=-8.4 && bounds.max.x<=-3.5);
-  assert.ok(bounds.min.z>=8.7 && bounds.max.z<=11.1);
+  assert.ok(bounds.min.x>=-8.4 && bounds.max.x<=-5.5);
+  assert.ok(bounds.min.z>=8.4 && bounds.max.z<=13.36);
+  assert.equal(parent.children[0].rotation.y,-Math.PI/2);
   parent.traverse(m=>{
     if (!m.isMesh) return;
     assert.ok(m.geometry.attributes.normal.array.every(Number.isFinite));
